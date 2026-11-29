@@ -262,6 +262,27 @@ class SeqGaussianProcessRegressor:
             )
 
         return (mean_post, Sigma_post)
+    
+    def get_f_posterior_mean(self):
+        if not hasattr(self, "f_posterior_mean"):
+            self.f_posterior_mean = self.calc_f_posterior_mean()
+        return self.f_posterior_mean
+    
+    def get_f_posterior_covariance(self):
+        if not hasattr(self, "f_posterior_covariance"):
+            self.f_posterior_covariance = self.calc_f_posterior_covariance()
+        return self.f_posterior_covariance
+    
+    def get_f_posterior(self):
+        mean = self.get_f_posterior_mean()
+        cov = self.get_f_posterior_covariance()
+        return (mean, cov)
+    
+    def empty_cache(self):
+        if hasattr(self, "f_posterior_mean"):
+            del self.f_posterior_mean
+        if hasattr(self, "f_posterior_covariance"):
+            del self.f_posterior_covariance
 
     def calc_posterior(self, X_pred=None, B=None):
         """
@@ -316,8 +337,7 @@ class SeqGaussianProcessRegressor:
         >>> mu, Sigma = gp.calc_posterior(B=B)
         """
 
-        mean_post = self.calc_posterior_mean()
-        Sigma_post = self.calc_posterior_covariance()
+        mean_post, Sigma_post = self.get_f_posterior()
 
         return self.transform_posterior(
             mean_post, Sigma_post, X_pred=X_pred, B=B
@@ -492,66 +512,24 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
             y=y,
             y_var=y_var,
         )
+        self.empty_cache()
     
     @property
     def K_xx_inv(self):
-        if np.any(self.likelihood.y_var < 1e-4):
-            K_xx = self.X @ self.K @ self.X_t + self.likelihood.D_var
-            K_xx_inv = InverseOperator(K_xx, method="cg", rtol=self.cg_rtol)
-        else:
-            # This formulation is better conditioned with heterogenous variances
-            D_sqrt = self.likelihood.D_var_inv_sqrt
-            Identity = IdentityOperator(self.likelihood.n_obs)
-            A = D_sqrt @ self.X @ self.K @ self.X_t @ D_sqrt + Identity
-            A_inv = InverseOperator(A, method="cg", rtol=self.cg_rtol)
-            K_xx_inv = D_sqrt @ A_inv @ D_sqrt
+        K_xx_D = self.X @ self.K @ self.X_t + self.likelihood.D_var
+        K_xx_inv = InverseOperator(K_xx_D, method="cg", rtol=self.cg_rtol)
+        M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
+        K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
         return K_xx_inv
     
-    def calc_posterior_mean(self):
-        X_t = self.likelihood.Xop.transpose()
-        y = self.likelihood.y
-        y_var_min, y_var_max = np.min(self.likelihood.y_var), np.max(self.likelihood.y_var)
-        eigval_min, eigval_max = np.min(self.K.lambdas), np.max(self.K.lambdas)
-        
-        K_cond_bound = (eigval_max + y_var_max) / (eigval_min + y_var_min)
-        C_cond_bound = (1/eigval_min + 1/y_var_min) / (1/eigval_max)
-        
-        if hasattr(self, 'C') and self.likelihood.zero_var:
-            Z = self.likelihood.Zop
-            Z_t = self.likelihood.Zop.transpose()
-            C_zz_inv = InverseOperator(Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol)
-            C_zx = Z @ self.C @ X_t
-            mean_post = X_t @ y - Z_t @ C_zz_inv @ C_zx @ y
-        elif hasattr(self, 'C') and C_cond_bound < K_cond_bound:
-            C_D_inv = InverseOperator(
-                self.C + self.likelihood.D, method="cg", rtol=self.cg_rtol
-            )
-            mean_post = C_D_inv @ X_t @ self.likelihood.D_var_inv @ y
-        else:
-            mean_post = self.K @ self.X_t @ self.K_xx_inv @ self.likelihood.y
-            
-        if hasattr(self, "deterministic_mean"):
-            mean_post += self.deterministic_mean
+    def calc_f_posterior_mean(self):
+        mean_post = self.K @ self.X_t @ self.K_xx_inv @ self.likelihood.y
         return mean_post
 
-    def calc_posterior_covariance(self):
-        y_var_min = np.min(self.likelihood.y_var)
-        eigval_min = np.min(self.K.lambdas)
-        if hasattr(self, 'C') and self.likelihood.zero_var:
-            Z = self.likelihood.Zop
-            Z_t = self.likelihood.Zop.transpose()
-            C_zz_inv = InverseOperator(
-                Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol
-            )
-            Sigma_post = Z_t @ C_zz_inv @ Z
-        elif hasattr(self, 'C') and (y_var_min / eigval_min) < 1e-2:
-            Sigma_post = InverseOperator(
-                self.C + self.likelihood.D, method="cg", rtol=self.cg_rtol
-            )
-        else:
-            Sigma_post = (
-                self.K - self.K @ self.X_t @ self.K_xx_inv @ self.X @ self.K
-            )
+    def calc_f_posterior_covariance(self):
+        K_x = self.K @ self.X_t
+        K_x_T = self.X @ self.K
+        Sigma_post = self.K - K_x @ self.K_xx_inv @ K_x_T
         return Sigma_post
 
     def get_K_sqrt(self):
@@ -595,11 +573,24 @@ class MinimizerRegressor(SeqGaussianProcessRegressor):
             y=y,
             y_var=y_var,
         )
+        self.empty_cache()
 
     def calc_loss_prior(self, v):
         return quad(self.C, v)
-
-    def calc_posterior_mean(self, Zop=None):
+    
+    @property
+    def C_D_inv(self):
+        C_D = self.C + self.likelihood.D
+        C_D_inv = InverseOperator(C_D, method="cg", rtol=self.cg_rtol)
+        return(C_D_inv)
+    
+    def get_C_zz_inv(self, Zop=None):
+        Z = self.likelihood.Zop if Zop is None else Zop
+        Z_t = Z.transpose()
+        C_zz_inv = InverseOperator(Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol)
+        return C_zz_inv
+    
+    def calc_f_posterior_mean(self, Zop=None):
         X_t = self.likelihood.Xop.transpose()
         y = self.likelihood.y
         
@@ -607,32 +598,24 @@ class MinimizerRegressor(SeqGaussianProcessRegressor):
         Z_t = Z.transpose()
         
         if self.likelihood.zero_var:
-            C_zz_inv = InverseOperator(Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol)
+            C_zz_inv = self.get_C_zz_inv(Zop=Z)
             C_zx = Z @ self.C @ X_t
             y_pred_z = -C_zz_inv @ C_zx @ y
             mean_post = X_t @ y + Z_t @ y_pred_z
         else:
-            A = InverseOperator(
-                self.C + self.likelihood.D, method="cg", rtol=self.cg_rtol
-            )
-            mean_post = A @ X_t @ self.likelihood.D_var_inv @ y
+            mean_post = self.C_D_inv @ X_t @ self.likelihood.D_var_inv @ y
         return mean_post
 
-    def calc_posterior_covariance(self, Zop=None):
+    def calc_f_posterior_covariance(self, Zop=None):
         
         Z = self.likelihood.Zop if Zop is None else Zop
         Z_t = Z.transpose()
         
         if self.likelihood.zero_var:
-            C_zz_inv = InverseOperator(
-                Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol
-            )
+            C_zz_inv = self.get_C_zz_inv(Zop=Z)
             Sigma_post = Z_t @ C_zz_inv @ Z
         else:
-            D = self.likelihood.D
-            Sigma_post = InverseOperator(
-                self.C + D, method="cg", rtol=self.cg_rtol
-            )
+            Sigma_post = self.C_D_inv
         return Sigma_post
 
 
@@ -667,7 +650,7 @@ class GeneralizedGaussianProcessRegressor(MinimizerRegressor):
             self.hess = hess
         return (loss, grad)
 
-    def calc_posterior_mean(self, phi0=None):
+    def calc_f_posterior_mean(self, phi0=None):
         phi0 = self.get_phi0(phi0)
         res = minimize(
             fun=self.calc_loss,
@@ -682,7 +665,7 @@ class GeneralizedGaussianProcessRegressor(MinimizerRegressor):
         mean_post = res.x
         return mean_post
 
-    def calc_posterior_covariance(self, mean_post):
+    def calc_f_posterior_covariance(self, mean_post):
         w = self.likelihood.calc_loss_grad_hess(mean_post)[2]
         D = DiagonalOperator(1 / np.sqrt(w))
         A = D @ self.C @ D + IdentityOperator(self.n_genotypes)
@@ -691,8 +674,8 @@ class GeneralizedGaussianProcessRegressor(MinimizerRegressor):
         return Sigma_post
 
     def calc_posterior(self, X_pred=None, B=None):
-        mean_post = self.calc_posterior_mean()
-        Sigma_post = self.calc_posterior_covariance(mean_post)
+        mean_post = self.calc_f_posterior_mean()
+        Sigma_post = self.calc_f_posterior_covariance(mean_post)
 
         return self.transform_posterior(
             mean_post, Sigma_post, X_pred=X_pred, B=B

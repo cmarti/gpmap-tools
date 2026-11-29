@@ -60,7 +60,7 @@ class LERTests(unittest.TestCase):
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
         
-        # Heteroscedastic noise
+        # Heteroskedastic noise
         y_var = np.array([0.1, 0.001, 0.05])
         model.set_data(X, y, y_var)
         mu, Sigma = model.calc_posterior()

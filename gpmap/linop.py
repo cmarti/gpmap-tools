@@ -99,7 +99,7 @@ class InverseOperator(ExtendedLinearOperator):
         self,
         linop,
         method="cg",
-        atol=1e-5,
+        atol=0.,
         rtol=1e-5,
         maxiter=10000,
         preconditioner_size=0,

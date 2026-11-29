@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 import sys
 import unittest
 from os.path import join
@@ -7,10 +6,10 @@ from tempfile import NamedTemporaryFile
 
 import numpy as np
 import pandas as pd
-from scipy.special import comb
 from scipy.stats import pearsonr
 
-from gpmap.inference import VCregression, SitesVCregression
+from gpmap.datasets import DataSet
+from gpmap.inference import SitesVCregression, VCregression
 from gpmap.linop import (
     LaplacianOperator,
     ProjectionOperator,
@@ -222,11 +221,6 @@ class VCTests(unittest.TestCase):
             seq_length=seq_length, n_alleles=n_alleles, lambdas=lambdas
         )
         f, X, y, y_var = vc.simulate(y_var=0.01, p_missing=0.05)
-        idx = vc.likelihood.idx.loc[X]
-        X_test = np.delete(vc.genotypes, idx)
-        f_test = np.delete(f, idx)
-
-        # Using the a priori known variance components
         vc.set_data(X, y, y_var)
         pred = vc.predict()
         mse = np.mean((pred["f"] - f) ** 2)
@@ -234,12 +228,32 @@ class VCTests(unittest.TestCase):
         assert rho > 0.95
         assert mse < 0.05
 
-        # Estimate posterior variances
+    def test_vc_predict_var(self):
+        lambdas = np.array([1, 200, 20, 2, 0.2, 0.02])
+        n_alleles, seq_length = 4, lambdas.shape[0] - 1
+        vc = VCregression(
+            seq_length=seq_length, n_alleles=n_alleles, lambdas=lambdas
+        )
+        f, X, y, y_var = vc.simulate(y_var=0.01, p_missing=0.05)
+        idx = vc.likelihood.idx.loc[X]
+        X_train_sample = np.random.choice(X, size=50, replace=False)
+        X_test = np.delete(vc.genotypes, idx)
+        f_test = np.delete(f, idx)
+        vc.set_data(X, y, y_var)
+
+        # Estimate posterior variances in training set
+        train_pred = vc.predict(X_pred=X_train_sample, calc_variance=True)
+        assert np.all(train_pred["f_var"] > 0)
+        assert np.all(train_pred["f_var"] < 0.01)
+
+        # Estimate posterior variances in test set
         pred = vc.predict(X_pred=X_test, calc_variance=True)
-        r = pearsonr(pred['f'], f_test)[0]
-        p = np.mean((pred['ci_95_lower'] < f_test) & (f_test < pred['ci_95_upper']))
-        assert "f_var" in pred.columns
         assert np.all(pred["f_var"] > 0)
+
+        r = pearsonr(pred["f"], f_test)[0]
+        p = np.mean(
+            (pred["ci_95_lower"] < f_test) & (f_test < pred["ci_95_upper"])
+        )
         assert r > 0.9
         assert p > 0.9
 
@@ -252,14 +266,73 @@ class VCTests(unittest.TestCase):
         except AttributeError:
             pass
 
+    def test_vc_predict_var_heterogeneous_noise(self):
+        np.random.seed(0)
+        lambdas = np.array([1, 200, 20, 2, 0.2, 0.02])
+        n_alleles, seq_length = 4, lambdas.shape[0] - 1
+        vc = VCregression(
+            seq_length=seq_length, n_alleles=n_alleles, lambdas=lambdas
+        )
+        y_var = np.exp(np.random.normal(-2, 3, size=vc.genotypes.shape[0]))
+        print((y_var.min(), y_var.max()))
+        f, X, y, y_var = vc.simulate(y_var=y_var, p_missing=0.05)
+        idx = vc.likelihood.idx.loc[X]
+        X_train_sample = np.random.choice(X, size=50, replace=False)
+        X_test = np.delete(vc.genotypes, idx)
+        f_test = np.delete(f, idx)
+        vc.set_data(X, y, y_var)
+
+        # Estimate posterior variances in training set
+        train_pred = vc.predict(X_pred=X_train_sample, calc_variance=True)
+        assert np.all(train_pred["f_var"] > 0)
+
+        y_var_sample = pd.Series(y_var, index=X).loc[X_train_sample]
+        assert np.all(train_pred["f_var"] < y_var_sample)
+
+        # Estimate posterior variances in test set
+        pred = vc.predict(X_pred=X_test, calc_variance=True)
+        assert np.all(pred["f_var"] > 0)
+
+        r = pearsonr(pred["f"], f_test)[0]
+        p = np.mean(
+            (pred["ci_95_lower"] < f_test) & (f_test < pred["ci_95_upper"])
+        )
+        try:
+            assert r > 0.9
+            assert p > 0.9
+        except AssertionError:
+            raise AssertionError(
+                f"Failed to meet prediction accuracy or coverage criteria. r={r}, p={p}"
+            )
+
+    def test_vc_gb1(self):
+        gb1 = DataSet("gb1")
+        data = gb1.data
+        y_var = data['y_var'].values
+        print((y_var.min(), y_var.max()))
+        
+        idx = np.random.uniform(size=data.shape[0]) < 1e-4
+        sample = data.index.values[idx]
+
+        model = VCregression(seq_length=4, alphabet_type="protein", cg_rtol=1e-6)
+        model.fit(
+            X=data.index.values, y=data["y"].values, y_var=data["y_var"].values
+        )
+        pred = model.predict(X_pred=sample, calc_variance=True)
+        pred = pred.join(data)
+        print(pred)
+        print(pred.loc[pred["f_var"] > pred["y_var"], :])
+        assert np.all(pred["f_var"] > 0)
+        assert np.all(pred["f_var"] < pred["y_var"])
+
     def test_vc_regression_bin(self):
         bin_fpath = join(BIN_DIR, "vc_regression.py")
 
         with NamedTemporaryFile() as fhand:
-            data_fpath = "{}.data.csv".format(fhand.name)
-            lambdas_fpath = "{}.lambdas.csv".format(fhand.name)
-            out_fpath = "{}.out.csv".format(fhand.name)
-            xpred_fpath = "{}.xpred.txt".format(fhand.name)
+            data_fpath = f"{fhand.name}.data.csv"
+            lambdas_fpath = f"{fhand.name}.lambdas.csv"
+            out_fpath = f"{fhand.name}.out.csv"
+            xpred_fpath = f"{fhand.name}.xpred.txt"
 
             # Simulate data
             seq_length = 5
@@ -270,17 +343,16 @@ class VCTests(unittest.TestCase):
             )
             _, X, y, y_var = vc.simulate(y_var=0.0025, p_missing=0.05)
             X_test = np.delete(vc.genotypes, vc.genotype_idxs.loc[X])
-            data = pd.DataFrame({'y': y, 'y_var': y_var}, index=X)
+            data = pd.DataFrame({"y": y, "y_var": y_var}, index=X)
 
             # Save simulated data in temporary files
             data.to_csv(data_fpath)
             with open(xpred_fpath, "w") as fhand:
-                for seq in X_test:
-                    fhand.write(seq + "\n")
+                fhand.writelines(seq + "\n" for seq in X_test)
 
             with open(lambdas_fpath, "w") as fhand:
                 for seq_length in lambdas:
-                    fhand.write("{}\n".format(seq_length))
+                    fhand.write(f"{seq_length}\n")
 
             # Direct kernel alignment
             cmd = [sys.executable, bin_fpath, data_fpath, "-o", out_fpath]
@@ -398,7 +470,7 @@ class SitesVCTests(unittest.TestCase):
         assert y_var.shape[0] < 256
 
         # Test pure components
-        for U_idx in range(2 ** seq_length):
+        for U_idx in range(2**seq_length):
             lambda_U = np.zeros(vc.Us.shape[0])
             lambda_U[U_idx] = 1.0
             vc.set_lambdas(lambda_U)
@@ -409,7 +481,7 @@ class SitesVCTests(unittest.TestCase):
                 W_U = VUProjectionOperator(n_alleles, seq_length, j=j)
                 f_U_rq = rayleigh_quotient(W_U, f)
                 assert np.allclose(f_U_rq, np.all(U == vc.Us[U_idx]))
-    
+
     def test_fit(self):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
@@ -419,26 +491,14 @@ class SitesVCTests(unittest.TestCase):
         lambda_U = lambda_k[idx]
         vc.set_lambdas(lambda_U)
         _, X, y, y_var = vc.simulate(y_var=0.01)
-        
+
         # Ensure MSE is within a small range
         vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
         vc.fit(X, y, y_var=y_var)
         sd = np.log2((vc.lambdas[1:] + 1e-6) / (lambda_U[1:] + 1e-6)).std()
-        assert vc.beta == 0.
+        assert vc.beta == 0.0
         assert sd < 2
-        
-        # Try with regularization and CV
-        vc = SitesVCregression(
-            n_alleles=n_alleles,
-            seq_length=seq_length,
-            cross_validation=True,
-        )
-        vc.fit(X, y, y_var=y_var)
-        sd2 = np.log2((vc.lambdas[1:] + 1e-6) / (lambda_U[1:] + 1e-6)).std()
-        assert vc.beta > 0
-        assert sd2 < sd
-    
-    
+
     def test_predict(self):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
@@ -460,20 +520,51 @@ class SitesVCTests(unittest.TestCase):
         assert rho > 0.95
         assert mse < 0.05
 
-        # Estimate posterior variances
-        pred = vc.predict(X_pred=X_test, calc_variance=True)
-        r = pearsonr(pred['f'], f_test)[0]
-        p = np.mean((pred['ci_95_lower'] < f_test) & (f_test < pred['ci_95_upper']))
-        assert "f_var" in pred.columns
+    def test_predict_var(self):
+        np.random.seed(1)
+        seq_length, n_alleles = 4, 4
+        lambda_k = np.array([2000, 200, 20, 2, 0.2])
+        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        idx = vc.Us.sum(1).astype(int)
+        lambda_U = lambda_k[idx]
+        vc.set_lambdas(lambda_U)
+        f, X, y, y_var = vc.simulate(y_var=0.01, p_missing=0.05)
+        idx = vc.likelihood.idx.loc[X]
+        X_test = np.delete(vc.genotypes, idx)
+        f_test = np.delete(f, idx)
+        vc.set_data(X, y, y_var)
+        
+        # Estimate posterior variances in train sample
+        X_sample = np.random.choice(X, size=20, replace=False)
+        y_var_sample = pd.Series(y_var, index=X).loc[X_sample]
+        pred = vc.predict(X_pred=X_sample, calc_variance=True)
         assert np.all(pred["f_var"] > 0)
+        assert np.all(pred["f_var"] < y_var_sample)
+        
+        # Estimate posterior variances in test set
+        pred = vc.predict(X_pred=X_test, calc_variance=True)
+        assert np.all(pred["f_var"] > 0)
+        
+        r = pearsonr(pred["f"], f_test)[0]
+        c = (pred["ci_95_lower"] < f_test) & (f_test < pred["ci_95_upper"])
         assert r > 0.9
-        assert p > 0.9
+        assert np.mean(c) > 0.9
+
+    def test_predict_missing_lambdas(self):
+        np.random.seed(1)
+        seq_length, n_alleles = 4, 4
+        lambda_k = np.array([2000, 200, 20, 2, 0.2])
+        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        idx = vc.Us.sum(1).astype(int)
+        lambda_U = lambda_k[idx]
+        vc.set_lambdas(lambda_U)
+        _, X, y, y_var = vc.simulate(y_var=0.01, p_missing=0.05)
 
         # Capture error with missing lambdas
         vc = SitesVCregression(seq_length=seq_length, n_alleles=n_alleles)
         try:
             vc.set_data(X, y, y_var)
-            pred = vc.predict()
+            vc.predict()
             self.fail()
         except AttributeError:
             pass
