@@ -1151,9 +1151,7 @@ class SitesVCregression(GaussianProcessRegressor):
         obs_covs, ns = self.gpdata.calc_covariance_U_sites(centered=True)
         obs_corrs = obs_covs / obs_covs[0]
 
-        params = self.get_params()
-        params[0] = -16
-        pred_covs = self.aligner.predict(params)
+        pred_covs = self.aligner.predict(self.lambdas)
         pred_corrs = pred_covs / pred_covs[0]
 
         df = pd.DataFrame(
