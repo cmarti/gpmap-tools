@@ -478,6 +478,46 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         df = pd.DataFrame(records)
         return df
 
+    def lambdas_to_variance(self, lambdas):
+        variance_components = (lambdas * self.K.m_U)[1:]
+        variance_components = variance_components / variance_components.sum()
+        return variance_components
+
+    def get_variance_components(self, lambdas=None):
+        r"""
+        Return the variance components as a DataFrame from :math:`\lambda`s.
+
+        Parameters
+        ----------
+        lambdas : array-like, optional
+            An array of eigenvalues representing the variance components. If not provided,
+            the model's current `lambdas` attribute will be used.
+
+        Returns
+        -------
+        pandas.DataFrame
+            A DataFrame containing the following columns:
+
+            - ``U``: Set of site U.
+            - ``lambdas``: The input eigenvalues.
+            - ``var_perc``: The percentage of variance explained by each component.
+            - ``var_perc_cum``: The cumulative percentage of variance explained.
+        """
+        if lambdas is None:
+            lambdas = self.lambdas
+        U = ["".join([str(int(p)) for p in U]) for U in self.Us]
+        vc_perc = np.zeros(len(U))
+        vc_perc[1:] = self.lambdas_to_variance(lambdas) * 100
+        df = pd.DataFrame(
+            {
+                "U": U,
+                "lambdas": lambdas,
+                "var_perc": vc_perc,
+                "var_perc_cum": np.cumsum(vc_perc),
+            }
+        )
+        return df
+
 
 class VCregression(GaussianProcessRegressor):
     """
