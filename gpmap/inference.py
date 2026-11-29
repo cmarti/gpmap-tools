@@ -499,6 +499,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
             A DataFrame containing the following columns:
 
             - ``U``: Set of site U.
+            - ``k``: Number of sites in U (interaction order).
             - ``lambdas``: The input eigenvalues.
             - ``var_perc``: The percentage of variance explained by each component.
             - ``var_perc_cum``: The cumulative percentage of variance explained.
@@ -511,6 +512,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         df = pd.DataFrame(
             {
                 "U": U,
+                "k": self.all_Us.sum(1),
                 "lambdas": lambdas,
                 "var_perc": vc_perc,
                 "var_perc_cum": np.cumsum(vc_perc),
@@ -1099,6 +1101,7 @@ class SitesVCregression(GaussianProcessRegressor):
             A DataFrame containing the following columns:
 
             - ``U``: Set of site U.
+            - ``k``: Number of sites in U (interaction order).
             - ``lambdas``: The input eigenvalues.
             - ``var_perc``: The percentage of variance explained by each component.
             - ``var_perc_cum``: The cumulative percentage of variance explained.
@@ -1111,6 +1114,7 @@ class SitesVCregression(GaussianProcessRegressor):
         df = pd.DataFrame(
             {
                 "U": U,
+                "k": self.Us.sum(1),
                 "lambdas": lambdas,
                 "var_perc": vc_perc,
                 "var_perc_cum": np.cumsum(vc_perc),
