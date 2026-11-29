@@ -372,6 +372,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         -------
         pandas.DataFrame
             DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
             - d: number of sites in the set
             - n: number of observations for that set
             - emp_cor: empirical centered autocovariance normalized by the zero-lag value
@@ -394,13 +395,13 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
 
         df = pd.DataFrame(
             {
+                "D": sites,
                 "d": d,
                 "n": ns,
                 "emp_cor": obs_corrs,
                 "pred_cor": pred_corrs,
                 "d_jittered": np.random.normal(d, scale=0.05),
             },
-            index=sites,
         )
         return df
 
@@ -1134,6 +1135,7 @@ class SitesVCregression(GaussianProcessRegressor):
         -------
         pandas.DataFrame
             DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
             - d: number of sites in the set
             - n: number of observations for that set
             - emp_cor: empirical centered autocovariance normalized by the zero-lag value
@@ -1156,13 +1158,13 @@ class SitesVCregression(GaussianProcessRegressor):
 
         df = pd.DataFrame(
             {
+                "D": sites,
                 "d": d,
                 "n": ns,
                 "emp_cor": obs_corrs,
                 "pred_cor": pred_corrs,
                 "d_jittered": np.random.normal(d, scale=0.05),
             },
-            index=sites,
         )
         return df
 
