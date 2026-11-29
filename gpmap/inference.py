@@ -505,7 +505,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         """
         if lambdas is None:
             lambdas = self.lambdas
-        U = ["".join([str(int(p)) for p in U]) for U in self.Us]
+        U = ["".join([str(int(p)) for p in U]) for U in self.all_Us]
         vc_perc = np.zeros(len(U))
         vc_perc[1:] = self.lambdas_to_variance(lambdas) * 100
         df = pd.DataFrame(
