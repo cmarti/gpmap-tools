@@ -16,7 +16,7 @@ class LERTests(unittest.TestCase):
         ]
         for config in configs:
             LocalEpistasisRegression(**config)
-    
+
     def test_expected_epistatic_coeffs_statistics(self):
         a_values = np.array([1.0])
         lambda_U = np.array([1e3, 10, 10])
@@ -27,9 +27,9 @@ class LERTests(unittest.TestCase):
             lambda_U_lower_than_P=lambda_U,
         )
         ec = model.get_Pway_epistatic_coeffs_prior_statistics(P=2)
-        assert np.allclose(ec['rmsec'], 1, atol=1e-2)
-        assert np.allclose(ec['rmsbgec'], 1, atol=1e-2)
-        assert np.allclose(ec['rmvec'], 0., atol=1e-2)
+        assert np.allclose(ec["rmsec"], 1, atol=1e-2)
+        assert np.allclose(ec["rmsbgec"], 1, atol=1e-2)
+        assert np.allclose(ec["rmvec"], 0.0, atol=1e-2)
 
     def test_predict(self):
         # Partial dataset that can recapitulate MEI
@@ -51,7 +51,7 @@ class LERTests(unittest.TestCase):
         Sigma = Sigma @ np.eye(4)
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
-    
+
     def test_predict_variable_noise(self):
         # Partial dataset that can recapitulate MEI
         X = np.array(["AA", "AB", "BA"])
@@ -66,14 +66,14 @@ class LERTests(unittest.TestCase):
             a_values=a_values,
             lambda_U_lower_than_P=lambda_U,
         )
-        
+
         # No noise
         model.set_data(X, y)
         mu, Sigma = model.calc_posterior()
         Sigma = Sigma @ np.eye(4)
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
-        
+
         # Heteroskedastic noise
         y_var = np.array([0.1, 0.001, 0.05])
         model.set_data(X, y, y_var)
@@ -81,7 +81,7 @@ class LERTests(unittest.TestCase):
         Sigma = Sigma @ np.eye(4)
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
-        
+
         # Homoskedastic large noise
         y_var = np.array([1, 1, 1])
         model.set_data(X, y, y_var)
@@ -89,12 +89,12 @@ class LERTests(unittest.TestCase):
         Sigma = Sigma @ np.eye(4)
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
-    
+
     def test_predict_conditioning(self):
         X = np.array(["AA", "AB", "BA"])
         y = np.array([0, 1, 1.0])
         a_values = np.array([1.0])
-        
+
         # Large variance for the constant component induces bad conditioning on K
         lambda_U = np.array([1e5, 10, 10])
         model = LocalEpistasisRegression(
@@ -104,8 +104,8 @@ class LERTests(unittest.TestCase):
             a_values=a_values,
             lambda_U_lower_than_P=lambda_U,
         )
-        
-        y_var = np.array([1e-4]  * 3)
+
+        y_var = np.array([1e-4] * 3)
         model.set_data(X, y, y_var)
         mu, Sigma = model.calc_posterior()
         Sigma = Sigma @ np.eye(4)
@@ -114,9 +114,7 @@ class LERTests(unittest.TestCase):
 
     def test_fit_complete(self):
         X = np.array(["".join(x) for x in product(list("AB"), repeat=3)])
-        model = LocalEpistasisRegression(
-            seq_length=3, n_alleles=2, genotypes=X
-        )
+        model = LocalEpistasisRegression(seq_length=3, n_alleles=2, genotypes=X)
 
         # Fit a constant function
         f = np.array([1, 1, 1, 1, 1, 1, 1, 1])
@@ -154,9 +152,7 @@ class LERTests(unittest.TestCase):
         y_var = np.full(X.shape, 0.005)
         y_sd = np.sqrt(y_var)
         noise = np.random.normal(0, y_sd)
-        model = LocalEpistasisRegression(
-            seq_length=3, n_alleles=2, genotypes=X
-        )
+        model = LocalEpistasisRegression(seq_length=3, n_alleles=2, genotypes=X)
 
         # Fit a constant function
         f = np.array([1, 1, 1, 1, 1, 1, 1, 1])
@@ -196,18 +192,17 @@ class LERTests(unittest.TestCase):
 
     def test_get_parameters(self):
         X = np.array(["".join(x) for x in product(list("AB"), repeat=3)])
-        model = LocalEpistasisRegression(
-            seq_length=3, n_alleles=2, genotypes=X
-        )
+        model = LocalEpistasisRegression(seq_length=3, n_alleles=2, genotypes=X)
         f = np.array([0, 1, 1, 3, 1, 2, 2, 4])
         model.fit(X, f)
 
         cor_df = model.get_empirical_pred_correlations_df()
+        print(cor_df)
         assert cor_df.shape == (8, 6)
-        assert np.all(
-            cor_df.columns == ["D", "d", "n", "emp_cor", "pred_cor", "d_jittered"]
-        )
-        assert np.allclose(cor_df['emp_cor'], cor_df['pred_cor'])
+
+        cols = ["D", "d", "pred_cor", "d_jittered", "emp_cor", "n"]
+        assert np.all(cor_df.columns == cols)
+        assert np.allclose(cor_df["emp_cor"], cor_df["pred_cor"])
 
         a_df = model.get_a_values()
         assert a_df.shape == (3, 4)
@@ -225,9 +220,7 @@ class LERTests(unittest.TestCase):
         y_var = np.full(X.shape, 0.005)
         y_sd = np.sqrt(y_var)
         noise = np.random.normal(0, y_sd)
-        model = LocalEpistasisRegression(
-            seq_length=3, n_alleles=2, genotypes=X
-        )
+        model = LocalEpistasisRegression(seq_length=3, n_alleles=2, genotypes=X)
 
         # Fit a purely additive function
         f = np.array([0, 1, 1.0, 0, 1, 1.0])
