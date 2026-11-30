@@ -32,16 +32,16 @@ class FrobeniusNorm:
         self.A = sqrt_ns[:, None] * W.T
         self.b = sqrt_ns * covs
         self.b[np.isnan(covs)] = 0
-    
+
     def calc_weighted_residuals(self, log_lambdas):
         lambdas = np.exp(log_lambdas)
         residual = self.A @ lambdas - self.b
-        return(residual)
+        return residual
 
     def calc_weighted_residuals_grad(self, log_lambdas):
         lambdas = np.exp(log_lambdas)
         grad = lambdas[:, None] * self.A.T
-        return(grad)
+        return grad
 
     def __call__(self, log_lambdas, return_grad=True):
         if return_grad:
@@ -94,7 +94,7 @@ class SitesVCLogLambdaRegularizer:
     def __init__(self, seq_length, beta=0):
         self.seq_length = seq_length
         self.set_beta(beta)
-        A = DeltaPOperator(n_alleles=2, seq_length=seq_length, P=2) 
+        A = DeltaPOperator(n_alleles=2, seq_length=seq_length, P=2)
         A = 1.0 / A.n_p_faces * A @ np.eye(2**seq_length)
         A = 0.5 * (A + A.T)
         self.L = sqrtm(A)
@@ -104,6 +104,7 @@ class SitesVCLogLambdaRegularizer:
         self.beta = beta
 
     def __call__(self, log_lambdas, return_grad=True):
+        print("log_lambdas:", log_lambdas)
         if self.beta == 0:
             reg = 0
         else:
@@ -139,19 +140,21 @@ class KernelAligner:
         self.covs = covs
         self.ns = ns
         self.frobenius_norm = FrobeniusNorm(covs, ns, self.W)
-    
+
     def calc_residuals(self, x):
         return self.frobenius_norm.calc_weighted_residuals(x)
 
     def calc_residuals_grad(self, x):
         return self.frobenius_norm.calc_weighted_residuals_grad(x)
-    
+
     def x_to_params(self, x):
-        raise NotImplementedError("x_to_params must be implemented in subclasses")
-    
+        raise NotImplementedError(
+            "x_to_params must be implemented in subclasses"
+        )
+
     def get_x0(self):
         raise NotImplementedError("get_x0 must be implemented in subclasses")
-    
+
     def fit(self, covs, ns, mean=0, x0=None):
         """
         Fits kernel parameters by minimizing the Frobenius Norm
@@ -179,18 +182,18 @@ class KernelAligner:
         self.set_data(covs, ns, mean=mean)
         if x0 is None:
             x0 = self.get_x0()
-            
+
         bounds = [np.full_like(x0, -30.0), np.full_like(x0, 30.0)]
         res = least_squares(
             self.calc_residuals,
             jac=self.calc_residuals_grad,
             x0=x0,
             bounds=bounds,
-            x_scale='jac',
+            x_scale="jac",
             ftol=1e-12,
             method="trf",
         )
-        
+
         if not res.success:
             msg = f"kernel alignment did not converge: {res}"
             raise ValueError(msg)
@@ -203,13 +206,15 @@ class RegularizedKernelAligner(KernelAligner):
     def __init__(self, n_alleles, seq_length, regularizer, beta=0):
         super().__init__(n_alleles=n_alleles, seq_length=seq_length)
         self.regularizer = regularizer(seq_length=seq_length, beta=beta)
-    
+
     def get_x0(self):
         raise NotImplementedError("get_x0 must be implemented in subclasses")
 
     def calc_loss(self, x, return_grad=False):
         frob = self.frobenius_norm(x, return_grad=return_grad)
         reg = self.regularizer(x, return_grad=return_grad)
+        print("Frobenius norm:", frob)
+        print("Regularizer:", reg)
 
         if return_grad:
             loss = frob[0] + reg[0]
@@ -218,7 +223,7 @@ class RegularizedKernelAligner(KernelAligner):
         else:
             loss = frob + reg
             return loss
-    
+
     def fit(self, covs, ns, mean=0, x0=None, method="L-BFGS-B"):
         """
         Fits kernel parameters by minimizing the Frobenius Norm
@@ -245,7 +250,7 @@ class RegularizedKernelAligner(KernelAligner):
         params : array-like or tuple of array-like
             Parameter values that best fit the empirical second moments.
         """
-        if self.regularizer.beta == 0.:
+        if self.regularizer.beta == 0.0:
             return super().fit(covs, ns, mean=mean, x0=x0)
 
         else:
@@ -265,11 +270,11 @@ class RegularizedKernelAligner(KernelAligner):
                 jac=True,
                 x0=x0,
                 args=(True,),
-                # bounds=bounds,
+                bounds=bounds,
                 method=method,
                 options=options,
             )
-            
+
             if not res.success:
                 msg = f"kernel alignment did not converge: {res}"
                 raise ValueError(msg)
@@ -405,16 +410,20 @@ class DeltaPKernelAligner(VkKernelAligner):
         log_lambda_k = self.params_to_log_lambda_k(x, return_grad=False)
         lambda_k = np.exp(log_lambda_k)
         return self.W_kd.T @ lambda_k
-    
+
     def calc_residuals(self, x):
         log_lambda_k = self.params_to_log_lambda_k(x, return_grad=False)
         residuals = self.frobenius_norm.calc_weighted_residuals(log_lambda_k)
         return residuals
 
     def calc_residuals_grad(self, x):
-        log_lambda_k, log_lambda_k_grad = self.params_to_log_lambda_k(x, return_grad=True)
-        res_grad = self.frobenius_norm.calc_weighted_residuals_grad(log_lambda_k)
-        grad = res_grad.T @ log_lambda_k_grad.T 
+        log_lambda_k, log_lambda_k_grad = self.params_to_log_lambda_k(
+            x, return_grad=True
+        )
+        res_grad = self.frobenius_norm.calc_weighted_residuals_grad(
+            log_lambda_k
+        )
+        grad = res_grad.T @ log_lambda_k_grad.T
         return grad
 
     def calc_loss(self, x, return_grad=False):
@@ -534,16 +543,20 @@ class LowDimVUKernelAligner(VUKernelAligner):
         log_lambda_U = self.params_to_log_lambda_U(x, return_grad=False)
         lambda_U = np.exp(log_lambda_U)
         return self.W_UD.T @ lambda_U
-    
+
     def calc_residuals(self, x):
         log_lambda_U = self.params_to_log_lambda_U(x, return_grad=False)
         residuals = self.frobenius_norm.calc_weighted_residuals(log_lambda_U)
         return residuals
 
     def calc_residuals_grad(self, x):
-        log_lambda_U, log_lambda_U_grad = self.params_to_log_lambda_U(x, return_grad=True)
-        res_grad = self.frobenius_norm.calc_weighted_residuals_grad(log_lambda_U)
-        grad = res_grad.T @ log_lambda_U_grad.T 
+        log_lambda_U, log_lambda_U_grad = self.params_to_log_lambda_U(
+            x, return_grad=True
+        )
+        res_grad = self.frobenius_norm.calc_weighted_residuals_grad(
+            log_lambda_U
+        )
+        grad = res_grad.T @ log_lambda_U_grad.T
         return grad
 
     def calc_loss(self, x, return_grad=False):
@@ -633,10 +646,11 @@ class ConnectednessKernelAligner(LowDimVUKernelAligner):
     seq_length : int
         The number of sites in the sequence.
     """
+
     def __init__(self, n_alleles, seq_length):
         transform = ConnectednessToVUTransform(n_alleles, seq_length)
         super().__init__(n_alleles, seq_length, transform=transform)
-    
+
     def get_x0(self):
         # Solve full system and extract up to P-th order lambdas
         lambda_U = lsq_linear(
@@ -654,6 +668,6 @@ class ConnectednessKernelAligner(LowDimVUKernelAligner):
         log_mu = np.linalg.lstsq(A, b, rcond=None)[0]
         log_mu_0 = log_mu[0]
         log_mu_i = log_mu[1:]
-        
+
         x0 = np.append([log_mu_0], log_mu_i[::-1])
         return x0
