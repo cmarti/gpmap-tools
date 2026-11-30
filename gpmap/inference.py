@@ -259,6 +259,9 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
     cg_rtol : float, optional
         The relative tolerance for the conjugate gradient solver. Default is
         1e-16. This controls the precision of the solver used in computations.
+    
+    cg_atol : float, optional
+        The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
@@ -274,6 +277,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         a_values=None,
         lambda_U_lower_than_P=None,
         cg_rtol=1e-5,
+        cg_atol=1e-5,
         progress=True,
     ):
         self.progress = progress
@@ -297,6 +301,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         self.n_U_lower_than_P = len(self.U_lower_than_P)
         self.set_lambda_Us(a_values, lambda_U_lower_than_P)
         self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
 
     def get_params(self):
         return np.log(np.append(self.lambda_U_lower_than_P, self.a_values))
