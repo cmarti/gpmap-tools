@@ -1,7 +1,6 @@
 from itertools import product
 
 import numpy as np
-from scipy.linalg import sqrtm
 from scipy.optimize import least_squares, lsq_linear, minimize
 from scipy.special import comb, gammaln
 
@@ -34,9 +33,10 @@ class FrobeniusNorm:
         self.b[np.isnan(covs)] = 0
     
     def calc_weighted_residuals(self, log_lambdas):
-        lambdas = np.exp(log_lambdas)
-        residual = self.A @ lambdas - self.b
-        return(residual)
+        return self.calc_weighted_residuals_from_lambdas(np.exp(log_lambdas))
+
+    def calc_weighted_residuals_from_lambdas(self, lambdas):
+        return self.A @ lambdas - self.b
 
     def calc_weighted_residuals_grad(self, log_lambdas):
         lambdas = np.exp(log_lambdas)
@@ -94,10 +94,7 @@ class SitesVCLogLambdaRegularizer:
     def __init__(self, seq_length, beta=0):
         self.seq_length = seq_length
         self.set_beta(beta)
-        A = DeltaPOperator(n_alleles=2, seq_length=seq_length, P=2) 
-        A = 1.0 / A.n_p_faces * A @ np.eye(2**seq_length)
-        A = 0.5 * (A + A.T)
-        self.L = sqrtm(A)
+        self.delta = DeltaPOperator(n_alleles=2, seq_length=seq_length, P=2)
 
     def set_beta(self, beta):
         check_error(beta >= 0, msg="beta must be >= 0")
@@ -105,19 +102,15 @@ class SitesVCLogLambdaRegularizer:
 
     def __call__(self, log_lambdas, return_grad=True):
         if self.beta == 0:
-            reg = 0
-        else:
-            Lv = self.L @ log_lambdas
-            reg = self.beta * np.dot(Lv, Lv)
+            return (0, np.zeros_like(log_lambdas)) if return_grad else 0
 
+        scaled_delta = (self.beta / self.delta.n_p_faces) * (
+            self.delta @ log_lambdas
+        )
+        reg = log_lambdas @ scaled_delta
         if return_grad:
-            if self.beta == 0:
-                grad = np.zeros_like(log_lambdas)
-            else:
-                grad = self.beta * 2 * self.L.T @ Lv
-            return reg, grad
-        else:
-            return reg
+            return reg, 2 * scaled_delta
+        return reg
 
 
 class KernelAligner:
@@ -144,7 +137,7 @@ class KernelAligner:
         return self.frobenius_norm.calc_weighted_residuals(x)
 
     def calc_residuals_grad(self, x):
-        return self.frobenius_norm.calc_weighted_residuals_grad(x)
+        return self.frobenius_norm.calc_weighted_residuals_grad(x).T
     
     def x_to_params(self, x):
         raise NotImplementedError("x_to_params must be implemented in subclasses")
@@ -187,8 +180,9 @@ class KernelAligner:
             x0=x0,
             bounds=bounds,
             x_scale='jac',
-            ftol=1e-12,
+            ftol=1e-8,
             method="trf",
+            max_nfev=1000,
         )
         
         if not res.success:

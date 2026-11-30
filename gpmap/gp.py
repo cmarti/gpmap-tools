@@ -262,22 +262,22 @@ class SeqGaussianProcessRegressor:
             )
 
         return (mean_post, Sigma_post)
-    
+
     def get_f_posterior_mean(self):
         if not hasattr(self, "f_posterior_mean"):
             self.f_posterior_mean = self.calc_f_posterior_mean()
         return self.f_posterior_mean
-    
+
     def get_f_posterior_covariance(self):
         if not hasattr(self, "f_posterior_covariance"):
             self.f_posterior_covariance = self.calc_f_posterior_covariance()
         return self.f_posterior_covariance
-    
+
     def get_f_posterior(self):
         mean = self.get_f_posterior_mean()
         cov = self.get_f_posterior_covariance()
         return (mean, cov)
-    
+
     def empty_cache(self):
         if hasattr(self, "f_posterior_mean"):
             del self.f_posterior_mean
@@ -472,13 +472,12 @@ class SeqGaussianProcessRegressor:
 
 
 class GaussianProcessRegressor(SeqGaussianProcessRegressor):
-    def __init__(self, base_kernel, progress=True, cg_rtol=1e-5):
+    def __init__(self, base_kernel, progress=True, cg_rtol=1e-5, cg_atol=1e-5):
         self.K = base_kernel
-        if hasattr(self.K, "inv"):
-            self.C = self.K.inv()
         self.n_genotypes = self.K.shape[0]
         self.progress = progress
         self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
 
     def set_data(self, X, y, y_var=None):
         """
@@ -501,8 +500,7 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         self.likelihood = GaussianLikelihood(self.genotypes)
         if y_var is None:
             y_var = np.zeros_like(y)
-        noise_var = getattr(self, 'noise_var', 0.)
-        self.likelihood.set_data(X, y, y_var + noise_var)
+        self.likelihood.set_data(X, y, y_var)
         self.X = self.likelihood.Xop
         self.X_t = self.X.transpose()
         self.gpdata = GPDataSummarizer(
@@ -513,15 +511,17 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
             y_var=y_var,
         )
         self.empty_cache()
-    
+
     @property
     def K_xx_inv(self):
         K_xx_D = self.X @ self.K @ self.X_t + self.likelihood.D_var
-        K_xx_inv = InverseOperator(K_xx_D, method="cg", rtol=self.cg_rtol)
+        K_xx_inv = InverseOperator(
+            K_xx_D, method="cg", rtol=self.cg_rtol, atol=self.cg_atol
+        )
         M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
         K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
         return K_xx_inv
-    
+
     def calc_f_posterior_mean(self):
         mean_post = self.K @ self.X_t @ self.K_xx_inv @ self.likelihood.y
         return mean_post
@@ -537,7 +537,7 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
             try:
                 return self.K.cholesky()
             except np.linalg.LinAlgError:
-                return self.K.matrix_sqrt()    
+                return self.K.matrix_sqrt()
         else:
             return self.K.matrix_sqrt()
 
@@ -577,26 +577,28 @@ class MinimizerRegressor(SeqGaussianProcessRegressor):
 
     def calc_loss_prior(self, v):
         return quad(self.C, v)
-    
+
     @property
     def C_D_inv(self):
         C_D = self.C + self.likelihood.D
         C_D_inv = InverseOperator(C_D, method="cg", rtol=self.cg_rtol)
-        return(C_D_inv)
-    
+        return C_D_inv
+
     def get_C_zz_inv(self, Zop=None):
         Z = self.likelihood.Zop if Zop is None else Zop
         Z_t = Z.transpose()
-        C_zz_inv = InverseOperator(Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol)
+        C_zz_inv = InverseOperator(
+            Z @ self.C @ Z_t, method="cg", rtol=self.cg_rtol
+        )
         return C_zz_inv
-    
+
     def calc_f_posterior_mean(self, Zop=None):
         X_t = self.likelihood.Xop.transpose()
         y = self.likelihood.y
-        
+
         Z = self.likelihood.Zop if Zop is None else Zop
         Z_t = Z.transpose()
-        
+
         if self.likelihood.zero_var:
             C_zz_inv = self.get_C_zz_inv(Zop=Z)
             C_zx = Z @ self.C @ X_t
@@ -607,10 +609,10 @@ class MinimizerRegressor(SeqGaussianProcessRegressor):
         return mean_post
 
     def calc_f_posterior_covariance(self, Zop=None):
-        
+
         Z = self.likelihood.Zop if Zop is None else Zop
         Z_t = Z.transpose()
-        
+
         if self.likelihood.zero_var:
             C_zz_inv = self.get_C_zz_inv(Zop=Z)
             Sigma_post = Z_t @ C_zz_inv @ Z
