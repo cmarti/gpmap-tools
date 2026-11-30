@@ -16,6 +16,20 @@ class LERTests(unittest.TestCase):
         ]
         for config in configs:
             LocalEpistasisRegression(**config)
+    
+    def test_expected_epistatic_coeffs_statistics(self):
+        a_values = np.array([1.0])
+        lambda_U = np.array([1e3, 10, 10])
+        model = LocalEpistasisRegression(
+            seq_length=2,
+            n_alleles=2,
+            a_values=a_values,
+            lambda_U_lower_than_P=lambda_U,
+        )
+        ec = model.get_Pway_epistatic_coeffs_prior_statistics(P=2)
+        assert np.allclose(ec['rmsec'], 1, atol=1e-2)
+        assert np.allclose(ec['rmsbgec'], 1, atol=1e-2)
+        assert np.allclose(ec['rmvec'], 0., atol=1e-2)
 
     def test_predict(self):
         # Partial dataset that can recapitulate MEI
@@ -60,7 +74,7 @@ class LERTests(unittest.TestCase):
         assert np.allclose(mu, [0, 1, 1, 2], atol=0.5)
         assert Sigma[0, 0] < Sigma[3, 3]
         
-        # Heteroscedastic noise
+        # Heteroskedastic noise
         y_var = np.array([0.1, 0.001, 0.05])
         model.set_data(X, y, y_var)
         mu, Sigma = model.calc_posterior()
@@ -189,9 +203,9 @@ class LERTests(unittest.TestCase):
         model.fit(X, f)
 
         cor_df = model.get_empirical_pred_correlations_df()
-        assert cor_df.shape == (8, 5)
+        assert cor_df.shape == (8, 6)
         assert np.all(
-            cor_df.columns == ["d", "n", "emp_cor", "pred_cor", "d_jittered"]
+            cor_df.columns == ["D", "d", "n", "emp_cor", "pred_cor", "d_jittered"]
         )
         assert np.allclose(cor_df['emp_cor'], cor_df['pred_cor'])
 

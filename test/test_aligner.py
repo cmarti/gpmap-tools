@@ -134,6 +134,40 @@ class KernelAlignerTest(unittest.TestCase):
         log_lambda_U_hat = np.log(aligner.fit(cov, ns))
         assert np.allclose(log_lambda_U_hat, log_lambda_U, atol=1e-4)
 
+    def test_VCU_kernel_weighted_residual_jacobian(self):
+        aligner = SitesVCKernelAligner(n_alleles=3, seq_length=2)
+        x = np.log([3.0, 2.0, 1.0, 0.1])
+        ns = np.array([4, 2, 0, 10])
+        cov = np.array([2.0, 0.5, 0.0, -0.5])
+        aligner.set_data(cov, ns)
+
+        residuals = np.sqrt(ns) * (aligner.predict(np.exp(x)) - cov)
+        np.testing.assert_allclose(aligner.calc_residuals(x), residuals)
+        expected_jacobian = np.vstack(
+            [
+                self._finite_diff_grad(
+                    lambda params: aligner.calc_residuals(params)[i], x
+                )
+                for i in range(cov.size)
+            ]
+        )
+        np.testing.assert_allclose(
+            aligner.calc_residuals_grad(x), expected_jacobian, atol=1e-8
+        )
+
+    def test_VCU_kernel_regularized_loss_gradient(self):
+        aligner = SitesVCKernelAligner(n_alleles=2, seq_length=3, beta=1.0)
+        x = np.log([3.0, 2.0, 1.0, 0.1, 0.8, 0.1, 0.5, 0.2])
+        cov = aligner.predict(np.exp(x))
+        aligner.set_data(cov, np.ones_like(cov))
+        loss, grad = aligner.calc_loss(x, return_grad=True)
+        assert np.isrealobj(loss)
+        assert np.isrealobj(grad)
+        assert loss > 0
+        np.testing.assert_allclose(
+            grad, self._finite_diff_grad(aligner.calc_loss, x), atol=1e-8
+        )
+
     def xtest_DeltaU_kernel_alignment_initialization(self):
         # For l=2 we can get any covariance matrix
         aligner = DeltaUKernelAligner(n_alleles=4, seq_length=2, P=2)

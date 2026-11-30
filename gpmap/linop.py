@@ -100,8 +100,8 @@ class InverseOperator(ExtendedLinearOperator):
         linop,
         method="cg",
         atol=1e-5,
-        rtol=1e-5,
-        maxiter=10000,
+        rtol=1e-6,
+        maxiter=1000,
         preconditioner_size=0,
         **kwargs,
     ):
