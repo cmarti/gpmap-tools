@@ -364,7 +364,7 @@ class GPmapSummarizer:
 
         return avg_sq_mean_epistatic_coeff
 
-    def calc_Gamma_U_D(self, U, D, U_alleles=None, D_alleles=None):
+    def calc_Gamma_U_D(self, U, D, U_alleles=None, D_alleles=None, D0=False):
         """
         Compute the Gamma statistic measuring the predictability of
         epistatic coefficients between sites U across genetic backgrounds
@@ -380,6 +380,9 @@ class GPmapSummarizer:
             Specific allele pairs at sites U to consider.
         D_alleles : tuple of tuples of int, optional
             Specific allele pairs at sites D to consider.
+        D0 : bool, optional
+            Whether to compute the Gamma statistic at D={}
+            considering only the alleles specified in D_alleles.
 
         Returns
         -------
@@ -393,6 +396,7 @@ class GPmapSummarizer:
             D,
             U_alleles=U_alleles,
             D_alleles=D_alleles,
+            D0=D0,
         )
         Gamma_U_D = DeltaUD.c * quad(DeltaUD, self.f)
         return Gamma_U_D
@@ -425,9 +429,10 @@ class GPmapSummarizer:
         )
         Gamma_U_D0 = self.calc_Gamma_U_D(
             U,
-            [],
+            D,
             U_alleles=U_alleles,
-            D_alleles=[],
+            D_alleles=D_alleles,
+            D0=True,
         )
         gamma_U_D = Gamma_U_D / Gamma_U_D0
         return gamma_U_D

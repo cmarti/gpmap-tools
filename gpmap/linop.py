@@ -1021,10 +1021,18 @@ class DeltaUDOperator(SeqOperator, KronOperator):
     symmetric = True
 
     def __init__(
-        self, n_alleles, seq_length, U, D, U_alleles=None, D_alleles=None
+        self,
+        n_alleles,
+        seq_length,
+        U,
+        D,
+        U_alleles=None,
+        D_alleles=None,
+        D0=False,
     ):
         self.U = U
         self.D = D
+        self.D0 = D0
         self.k, self.d = len(U), len(D)
         sites = list(range(seq_length))
 
@@ -1071,11 +1079,16 @@ class DeltaUDOperator(SeqOperator, KronOperator):
         self.n_epistatic_coeffs = (
             comb(self.alpha, 2) ** self.k if self.U_alleles is None else 1.0
         )
-        self.n_D = (
-            (self.alpha * (self.alpha - 1)) ** self.d
-            if self.D_alleles is None
-            else 2**self.d
-        )
+        if self.D0:
+            self.n_D = (
+                self.alpha**self.d if self.D_alleles is None else 2**self.d
+            )
+        else:
+            self.n_D = (
+                (self.alpha * (self.alpha - 1)) ** self.d
+                if self.D_alleles is None
+                else 2**self.d
+            )
         self.n_total = self.n_backgrounds * self.n_epistatic_coeffs * self.n_D
         self.c = 1.0 / self.n_total
 
@@ -1097,14 +1110,27 @@ class DeltaUDOperator(SeqOperator, KronOperator):
                     m[a2, a1] = -1.0
 
             elif site in self.D:
-                if self.D_alleles is None:
-                    m = PonesOperator(self.alpha) - IdentityOperator(self.alpha)
+                if self.D0:
+                    if self.D_alleles is None or not self.D_alleles:
+                        m = IdentityOperator(self.alpha)
+                    else:
+                        site_idx = self.D.index(site)
+                        a1, a2 = self.D_alleles[site_idx]
+                        v = np.zeros(self.alpha)
+                        v[[a1, a2]] = 1.0
+                        m = DiagonalOperator(v)
+
                 else:
-                    site_idx = self.D.index(site)
-                    a1, a2 = self.D_alleles[site_idx]
-                    m = np.zeros((self.alpha, self.alpha))
-                    m[a1, a2] = 1.0
-                    m[a2, a1] = 1.0
+                    if self.D_alleles is None or not self.D_alleles:
+                        m = PonesOperator(self.alpha) - IdentityOperator(
+                            self.alpha
+                        )
+                    else:
+                        site_idx = self.D.index(site)
+                        a1, a2 = self.D_alleles[site_idx]
+                        m = np.zeros((self.alpha, self.alpha))
+                        m[a1, a2] = 1.0
+                        m[a2, a1] = 1.0
 
             else:
                 m = IdentityOperator(self.alpha)

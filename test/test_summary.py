@@ -1,5 +1,5 @@
 import unittest
-from itertools import product, combinations
+from itertools import combinations, product
 
 import numpy as np
 import pandas as pd
@@ -154,6 +154,7 @@ class GPmapSummaryTests(unittest.TestCase):
         self.summarizer.set_f(f)
 
         gamma_1_to_2 = self.summarizer.calc_gamma_U_D(U=[1], D=[0])
+        print(gamma_1_to_2)
         assert np.allclose(gamma_1_to_2, -1.0)
 
         gamma_2_to_1 = self.summarizer.calc_gamma_U_D(U=[0], D=[1])
@@ -189,13 +190,13 @@ class GPmapSummaryTests(unittest.TestCase):
     def test_calc_gamma_U_D_order(self):
         f = np.array([1, 0, -5, -4])
         self.summarizer.set_f(f)
-        
+
         gamma_1_to_2 = self.summarizer.calc_gamma_U_D([1], [0])
-        assert np.allclose(gamma_1_to_2, -1.)
-        
+        assert np.allclose(gamma_1_to_2, -1.0)
+
         gamma_2_to_1 = self.summarizer.calc_gamma_U_D([0], [1])
         assert np.allclose(gamma_2_to_1, 0.92307692)
-    
+
     def test_calc_gamma_U_D_random(self):
         f = np.random.normal(size=4)
         self.summarizer.set_f(f)
@@ -233,6 +234,15 @@ class GPmapSummaryTests(unittest.TestCase):
             U=[1], D=[0], U_alleles=[(0, 1)], D_alleles=[(0, 2)]
         )
         assert np.allclose(gamma_A1C_A2B, -1.0)
+
+    def test_calc_gamma_i_to_j_alleles_upper_bound(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, -1, 0, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        gamma_A1C_A2C = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 1)], D_alleles=[(0, 1)]
+        )
+        assert np.allclose(gamma_A1C_A2C, 1)
 
     def test_calc_Gamma_i_to_j_alleles_random(self):
         f = np.random.normal(size=4**8)
@@ -282,7 +292,7 @@ class GPmapSummaryTests(unittest.TestCase):
         asec_UD = self.summarizer.calc_U_avg_squared_epistatic_coeff(U + D)
         assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
 
-    def test_calc_gamma_i_to_j(self):
+    def test_calc_gamma_i_to_j_random(self):
         alpha, ell = 4, 6
         f = np.random.normal(size=alpha**ell)
         s = GPmapSummarizer(alpha, ell, f=f)
@@ -290,7 +300,7 @@ class GPmapSummaryTests(unittest.TestCase):
         gamma_i_to_j = s.calc_gamma_i_to_j()
         assert gamma_i_to_j.shape == (30, 4)
 
-    def test_calc_gamma_ij_D(self):
+    def test_calc_gamma_ij_D_random(self):
         alpha, ell = 4, 6
         f = np.random.normal(size=alpha**ell)
         s = GPmapSummarizer(alpha, ell, f=f)
@@ -299,7 +309,7 @@ class GPmapSummaryTests(unittest.TestCase):
         gamma_ij_D = s.calc_gamma_ij_D(D)
         assert gamma_ij_D.shape == (10, 4)
 
-    def test_calc_gamma_AiBi_to_AjBj(self):
+    def test_calc_gamma_AiBi_to_AjBj_random(self):
         alpha, ell = 4, 6
         f = np.random.normal(size=alpha**ell)
         s = GPmapSummarizer(alpha, ell, f=f)
@@ -307,7 +317,7 @@ class GPmapSummaryTests(unittest.TestCase):
         gamma_AiBi_to_AjBj = s.calc_gamma_AiBi_to_AjBj()
         assert gamma_AiBi_to_AjBj.shape == (1080, 8)
 
-    def test_calc_gamma_AiBiAjBj_D(self):
+    def test_calc_gamma_AiBiAjBj_D_random(self):
         alpha, ell = 4, 6
         f = np.random.normal(size=alpha**ell)
         s = GPmapSummarizer(alpha, ell, f=f)
@@ -387,6 +397,7 @@ class GPmapSummaryTests(unittest.TestCase):
         gamma_UD = self.gb1.calc_gamma_U_D(U=U, D=D)
         asec_U = self.gb1.calc_U_avg_squared_epistatic_coeff(U)
         asec_UD = self.gb1.calc_U_avg_squared_epistatic_coeff(U + D)
+        print(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
         assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
 
         gamma_i_to_j = self.gb1.calc_gamma_i_to_j()
