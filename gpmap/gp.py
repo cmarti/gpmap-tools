@@ -518,8 +518,8 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         K_xx_inv = InverseOperator(
             K_xx_D, method="cg", rtol=self.cg_rtol, atol=self.cg_atol
         )
-        M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
-        K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
+        # M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
+        # K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
         return K_xx_inv
 
     def calc_f_posterior_mean(self):

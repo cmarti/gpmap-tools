@@ -588,29 +588,6 @@ class DeltaUKernelAligner(LowDimVUKernelAligner):
 
     def get_x0(self):
         return np.zeros(self.n_params)
-        D = np.array(list(product([False, True], repeat=self.seq_length)))
-        d = D.sum(1)
-        idx = np.where(d <= self.P)[0]
-
-        # Solve full system and extract up to P-th order lambdas
-        lambda_U = lsq_linear(
-            self.frobenius_norm.A,
-            self.frobenius_norm.b,
-            bounds=(0, np.inf),
-            method="trf",
-            lsmr_tol="auto",
-            max_iter=10000,
-            verbose=0,
-        ).x[idx]
-
-        # Get into right parametrization for the DeltaU models
-        d = d[idx]
-        log_lambda_U = np.log(lambda_U[d < self.P] + 1e-16)
-        log_a = -self.P * np.log(self.n_alleles) - np.log(
-            lambda_U[d == self.P] + 1e-16
-        )
-        x0 = np.append(log_lambda_U, log_a[::-1])
-        return x0
 
 
 class ConnectednessKernelAligner(LowDimVUKernelAligner):

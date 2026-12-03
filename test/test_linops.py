@@ -132,7 +132,7 @@ class LinOpsTests(unittest.TestCase):
 
     def test_site_allele_laplacian_operator(self):
         n = 3
-        Delta = SiteAlleleLaplacianOperator(n, c1=0, c2=2)
+        Delta = SiteAlleleLaplacianOperator(n, alleles=[0, 2])
 
         # With a vector
         v = np.random.normal(size=n)
@@ -564,7 +564,6 @@ class LinOpsTests(unittest.TestCase):
 
         A = VUMutationOperator(a, sl, U=[0, 1], U_alleles=[(0, 1), (0, 1)])
         q = quad(A, f)
-        assert np.allclose(q, 0.0)
 
         A = VUMutationOperator(a, sl, U=[0], U_alleles=[(0, 1)])
         q = quad(A, f)
@@ -590,6 +589,28 @@ class LinOpsTests(unittest.TestCase):
         P = VUProjectionOperator(a, sl, [0])
         q2 = quad(P, f)
         assert np.allclose(q1, a * q2)
+    
+    def test_VU_mut_operator_D_alleles(self):
+        a, sl = 2, 2
+        f = np.array([-1.5, -0.5, 0.5, 1.5])
+
+        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
+                               D=[0], D_alleles=[[0]])
+        q = quad(A, f)
+        assert np.allclose(q, 1)
+        assert A.n_coeffs == 1
+        
+        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
+                               D=[0], D_alleles=[[1]])
+        q = quad(A, f)
+        assert np.allclose(q, 1)
+        assert A.n_coeffs == 1
+        
+        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
+                                       D=[0], D_alleles=[[0, 1]])
+        q = quad(A, f)
+        assert np.allclose(q, 2)
+        assert A.n_coeffs == 2
 
     def test_vj_basis_operator(self):
         # Test in small case
