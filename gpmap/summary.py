@@ -628,7 +628,7 @@ class GPmapSummarizer:
             )
             denom  = (np.sqrt(var1) * np.sqrt(var2))
         
-        if np.allclose(denom, 0):
+        if denom == 0.:
             return np.nan
             
         correlation_U_D = covariance_U_D / denom
@@ -733,11 +733,11 @@ class GPmapSummarizer:
         mutations = list(combinations(range(self.n_alleles), 2))
 
         for i, j in combinations(self.positions, 2):
-            D, U = [i], [j]
 
             for (A_i, B_i), (A_j, B_j) in product(mutations, repeat=2):
-                D_alleles = [(A_i, B_i)]
+                D, U = [i], [j]
                 U_alleles = [(A_j, B_j)]
+                D_alleles = [(A_i, B_i)]
 
                 gamma_ij = self.calc_gamma_U_D(
                     U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
@@ -758,13 +758,15 @@ class GPmapSummarizer:
                     }
                 )
 
+                # Reverse order
+                D, U = [j], [i]
                 U_alleles = [(A_i, B_i)]
                 D_alleles = [(A_j, B_j)]
                 gamma_ji = self.calc_gamma_U_D(
-                    [j], [i], U_alleles=U_alleles, D_alleles=D_alleles
+                    U, D, U_alleles=U_alleles, D_alleles=D_alleles
                 )
                 corr_ji = self.calc_correlation_U_D(
-                    [j], [i], U_alleles=U_alleles, D_alleles=D_alleles
+                    U, D, U_alleles=U_alleles, D_alleles=D_alleles
                 )
                 gammas.append(
                     {
