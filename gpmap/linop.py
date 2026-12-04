@@ -1103,8 +1103,6 @@ class CovarianceSitesOperator(SeqOperator, KronOperator):
 
 
 class DeltaUDOperator(SeqOperator, KronOperator):
-    symmetric = True
-
     def __init__(
         self,
         n_alleles,
