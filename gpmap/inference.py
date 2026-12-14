@@ -1,5 +1,5 @@
-#!/usr/bin/env python
-from itertools import product
+from copy import copy
+from itertools import product, combinations
 from time import time
 
 import numpy as np
@@ -12,6 +12,7 @@ from tqdm import tqdm
 from gpmap.aligner import (
     ConnectednessKernelAligner,
     DeltaUKernelAligner,
+    SitesVCKernelAligner,
     VCKernelAligner,
 )
 from gpmap.gp import (
@@ -28,6 +29,7 @@ from gpmap.linop import (
     DeltaUWeighedSumOperator,
     DiagonalOperator,
     ProjectionOperator,
+    SelIdxOperator,
     VarianceComponentKernel,
     VUKernel,
     VUProjectionOperator,
@@ -143,12 +145,12 @@ class MinimumEpistasisInterpolator(MinimizerRegressor, _DeltaPpriorGP):
         y_pred -= 1 / self.p * self.DP @ y_pred
         return y_pred
 
-    def calc_posterior_covariance(self):
+    def calc_posterior_covariance(self, Zop=None):
         if self.a is None:
             msg = "a must be defined to compute posterior covariance"
             raise ValueError(msg)
         else:
-            return super().calc_posterior_covariance()
+            return super().calc_f_posterior_covariance(Zop=Zop)
 
     def check_unique_solution(self):
         basis = self.kernel_basis
@@ -161,12 +163,22 @@ class MinimumEpistasisInterpolator(MinimizerRegressor, _DeltaPpriorGP):
             raise ValueError(msg)
 
     def calc_posterior(self, X_pred=None, B=None):
-        self.check_unique_solution()
-        mean_post = self.calc_posterior_mean()
+        if X_pred is None:
+            self.check_unique_solution()
+            Zop = None
+        else:
+            if np.intersect1d(X_pred, self.likelihood.X).shape[0] > 0:
+                msg = "X_pred should not contain any of the training genotypes"
+                raise ValueError(msg)
+            Zop = SelIdxOperator(
+                self.n_genotypes, self.likelihood.idx.loc[X_pred]
+            )
+
+        mean_post = self.calc_f_posterior_mean(Zop=Zop)
         if self.a is None:
             Sigma_post = None
         else:
-            Sigma_post = self.calc_posterior_covariance()
+            Sigma_post = self.calc_posterior_covariance(Zop=Zop)
         return self.transform_posterior(
             mean_post, Sigma_post, X_pred=X_pred, B=B
         )
@@ -198,7 +210,7 @@ class MinimumEpistasisInterpolator(MinimizerRegressor, _DeltaPpriorGP):
         """
 
         self.set_data(X, y)
-        mean = self.calc_posterior_mean()
+        mean = self.calc_f_posterior_mean()
         a_star = self.DP.rank * self.s / quad(self.DP, mean)
         self.set_data(X, y, y_var=y_var)
         self.set_a(a_star)
@@ -248,6 +260,9 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         The relative tolerance for the conjugate gradient solver. Default is
         1e-16. This controls the precision of the solver used in computations.
 
+    cg_atol : float, optional
+        The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -261,7 +276,8 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         P=2,
         a_values=None,
         lambda_U_lower_than_P=None,
-        cg_rtol=1e-4,
+        cg_rtol=1e-5,
+        cg_atol=1e-5,
         progress=True,
     ):
         self.progress = progress
@@ -285,6 +301,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         self.n_U_lower_than_P = len(self.U_lower_than_P)
         self.set_lambda_Us(a_values, lambda_U_lower_than_P)
         self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
 
     def get_params(self):
         return np.log(np.append(self.lambda_U_lower_than_P, self.a_values))
@@ -308,16 +325,16 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
                 self.C += 1 / lambda_U * P_U
 
     def calc_posterior(self, X_pred=None, B=None):
-        mean_post = self.calc_posterior_mean()
+        mean_post = self.calc_f_posterior_mean()
         if self.a_values is None:
             Sigma_post = None
         else:
-            Sigma_post = self.calc_posterior_covariance()
+            Sigma_post = self.calc_f_posterior_covariance()
         return self.transform_posterior(
             mean_post, Sigma_post, X_pred=X_pred, B=B
         )
 
-    def fit(self, X, y, y_var=None, method="L-BFGS-B"):
+    def fit(self, X, y, y_var=None):
         """
         Fits the Local Epistasis Regression (LER) model hyperparameters
         to the provided data.
@@ -341,17 +358,50 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
             Array containing the empirical or experimental variance for the
             measurements in `y`. If not provided, it is assumed to be uniform
             or unknown.
-
-        method : str, optional
-            Optimization method to use during kernel alignment. Default is 'L-BFGS-B'.
         """
         self.set_data(X, y, y_var=y_var)
         cov, ns = self.gpdata.calc_covariance_U_sites(centered=False)
-        x = self.aligner.fit(cov, ns, mean=y.mean(), method=method)
+        x = self.aligner.fit(cov, ns, mean=y.mean())
         lambda_U_lower_than_P = x[: self.n_U_lower_than_P]
         a_values = x[self.n_U_lower_than_P :]
 
         self.set_lambda_Us(a_values, lambda_U_lower_than_P)
+
+    def get_prior_correlations_df(self, centered=True):
+        """
+        Compute prior correlations for pairs of sequences
+        differing at all possible combinations of sites U.
+
+        Returns
+        -------
+        pandas.DataFrame
+            DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
+            - d: number of sites in the set
+            - pred_cor: predicted autocovariance (from the current aligner) normalized likewise
+            - d_jittered: jittered d useful for plotting
+
+        """
+        sites = np.array(
+            ["".join(x) for x in self.all_Us.astype(int).astype(str)]
+        )
+        d = self.all_Us.sum(1)
+
+        params = self.get_params()
+        if centered:
+            params[0] = -32.0
+        pred_covs = self.aligner.predict(params)
+        pred_corrs = pred_covs / pred_covs[0]
+
+        df = pd.DataFrame(
+            {
+                "D": sites,
+                "d": d,
+                "pred_cor": pred_corrs,
+                "d_jittered": np.random.normal(d, scale=0.05),
+            },
+        )
+        return df
 
     def get_empirical_pred_correlations_df(self):
         """
@@ -362,6 +412,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         -------
         pandas.DataFrame
             DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
             - d: number of sites in the set
             - n: number of observations for that set
             - emp_cor: empirical centered autocovariance normalized by the zero-lag value
@@ -369,29 +420,11 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
             - d_jittered: jittered d useful for plotting
 
         """
-        sites = np.array(
-            ["".join(x) for x in product(["0", "1"], repeat=self.seq_length)]
-        )
-        d = [x.count("1") for x in sites]
-
         obs_covs, ns = self.gpdata.calc_covariance_U_sites(centered=True)
         obs_corrs = obs_covs / obs_covs[0]
-
-        params = self.get_params()
-        params[0] = -16
-        pred_covs = self.aligner.predict(params)
-        pred_corrs = pred_covs / pred_covs[0]
-
-        df = pd.DataFrame(
-            {
-                "d": d,
-                "n": ns,
-                "emp_cor": obs_corrs,
-                "pred_cor": pred_corrs,
-                "d_jittered": np.random.normal(d, scale=0.05),
-            },
-            index=sites,
-        )
+        df = self.get_prior_correlations_df()
+        df["emp_cor"] = obs_corrs
+        df["n"] = ns
         return df
 
     def get_a_values(self, position_labels=None):
@@ -468,6 +501,108 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         df = pd.DataFrame(records)
         return df
 
+    def lambdas_to_variance(self, lambdas):
+        variance_components = (lambdas * self.K.m_U)[1:]
+        variance_components = variance_components / variance_components.sum()
+        return variance_components
+
+    def get_variance_components(self, lambdas=None):
+        r"""
+        Return the variance components as a DataFrame from :math:`\lambda`s.
+
+        Parameters
+        ----------
+        lambdas : array-like, optional
+            An array of eigenvalues representing the variance components. If not provided,
+            the model's current `lambdas` attribute will be used.
+
+        Returns
+        -------
+        pandas.DataFrame
+            A DataFrame containing the following columns:
+
+            - ``U``: Set of site U.
+            - ``k``: Number of sites in U (interaction order).
+            - ``k_jittered``: jittered k useful for plotting
+            - ``lambdas``: The input eigenvalues.
+            - ``lambdas_norm``: The input eigenvalues normalized by
+              the variance and size of sequence space.
+            - ``var_perc``: The percentage of variance explained by each component.
+            - ``var_perc_cum``: The cumulative percentage of variance explained.
+        """
+        if lambdas is None:
+            lambdas = self.lambdas
+        U = ["".join([str(int(p)) for p in U]) for U in self.all_Us]
+        k = self.all_Us.sum(1)
+        vc_perc = np.zeros(len(U))
+        vc_perc[1:] = self.lambdas_to_variance(lambdas) * 100
+        k0 = self.aligner.predict(self.get_params())[0]
+        df = pd.DataFrame(
+            {
+                "U": U,
+                "k": k,
+                "k_jittered": np.random.normal(k, scale=0.05),
+                "lambdas": lambdas,
+                "lambdas_norm": lambdas / (k0 * self.n_genotypes),
+                "var_perc": vc_perc,
+                "var_perc_cum": np.cumsum(vc_perc),
+            }
+        )
+        return df
+
+    def get_Pway_epistatic_coeffs_prior_statistics(self, P=2):
+        """
+        Return the prior statistics of epistatic coefficients for interactions
+        of order P across all possible subsets of P sites.
+
+        Parameters
+        ----------
+        P : int
+            The order of interaction for which to calculate the prior expectation
+            for statistics of the distribution of local P-way epistatic coefficients.
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame containing the following columns:
+            - 'U': Specific combination of sites.
+            - 'rmsec': The root mean of the average squared local epistatic coefficient at sites U.
+            - 'rmsbgec': The root mean of the average squared background-averaged local epistatic coefficient at sites U.
+            - 'rmvec': The root mean of the average variance in local epistatic coefficient at sites U.
+        """
+        constant = 2**P / self.n_alleles ** (self.seq_length - P)
+        Us = np.array(self.all_Us)
+
+        sites = np.arange(self.seq_length)
+        records = []
+        for U in combinations(sites, P):
+            U = np.array(U, dtype=int)
+
+            # Second moments
+            lambda_V_idx = np.all(Us[:, U], axis=1)
+            V_minus_P = Us[lambda_V_idx].sum(1) - P
+            m_V_over_m_U = (self.n_alleles - 1) ** V_minus_P
+            lambda_V = self.lambdas[lambda_V_idx]
+            msec = constant * np.sum(m_V_over_m_U * lambda_V)
+
+            # Squared background-averaged local epistatic coefficients
+            lambda_U = lambda_V[V_minus_P == 0].item()
+            msbgec = constant * lambda_U
+
+            # Variance statistics
+            mvec = msec - msbgec
+
+            record = {
+                "U": ",".join([str(int(p)) for p in U]),
+                "rmsec": np.sqrt(msec),
+                "rmsbgec": np.sqrt(msbgec),
+                "rmvec": np.sqrt(mvec),
+            }
+            records.append(record)
+
+        df = pd.DataFrame(records)
+        return df
+
 
 class VCregression(GaussianProcessRegressor):
     """
@@ -524,6 +659,9 @@ class VCregression(GaussianProcessRegressor):
     cg_rtol : float, optional
         The relative tolerance for the conjugate gradient solver. Default is 1e-5.
 
+    cg_atol : float, optional
+        The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -542,7 +680,8 @@ class VCregression(GaussianProcessRegressor):
         num_beta=20,
         min_log_beta=-2,
         max_log_beta=7,
-        cg_rtol=1e-4,
+        cg_rtol=1e-5,
+        cg_atol=1e-5,
         progress=True,
     ):
         self.progress = progress
@@ -564,6 +703,7 @@ class VCregression(GaussianProcessRegressor):
         )
 
         self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
         if lambdas is not None:
             self.set_lambdas(lambdas)
 
@@ -573,8 +713,12 @@ class VCregression(GaussianProcessRegressor):
         )
         self.lambdas = K.lambdas
         super().__init__(
-            base_kernel=K, progress=self.progress, cg_rtol=self.cg_rtol
+            base_kernel=K,
+            progress=self.progress,
+            cg_rtol=self.cg_rtol,
+            cg_atol=self.cg_atol,
         )
+        super().empty_cache()
 
     def set_data(self, X, y, y_var=None, cov=None, ns=None):
         """
@@ -792,7 +936,10 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         they will be inferred during fitting.
 
     cg_rtol : float, optional
-        The relative tolerance for the conjugate gradient solver. Default is 1e-4.
+        The relative tolerance for the conjugate gradient solver. Default is 1e-5.
+
+    cg_atol : float, optional
+        The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
@@ -805,7 +952,8 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         genotypes=None,
         alphabet_type="custom",
         mu=None,
-        cg_rtol=1e-4,
+        cg_rtol=1e-5,
+        cg_atol=1e-5,
         progress=True,
     ):
         self.progress = progress
@@ -817,6 +965,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         )
 
         self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
         if mu is not None:
             self.set_params(mu)
 
@@ -824,8 +973,12 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         self.mu = mu
         K = ConnectednessKernel(self.n_alleles, self.seq_length, mu=mu)
         super().__init__(
-            base_kernel=K, progress=self.progress, cg_rtol=self.cg_rtol
+            base_kernel=K,
+            progress=self.progress,
+            cg_rtol=self.cg_rtol,
+            cg_atol=self.cg_atol,
         )
+        super().empty_cache()
 
     def get_decay_factors(self):
         r"""
@@ -845,7 +998,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         df = pd.DataFrame({"decay_factor": decay_factors}, index=sites)
         return df
 
-    def fit(self, X, y, y_var=None, method="L-BFGS-B"):
+    def fit(self, X, y, y_var=None):
         """
         Infers the site-specific decay factors from the provided data.
 
@@ -872,8 +1025,6 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
             measurements in `y`. If not provided, it is assumed to be uniform
             or unknown.
 
-        method : str, optional
-            Optimization method to use during kernel alignment. Default is 'L-BFGS-B'.
         """
         self.define_space(genotypes=X)
         self.aligner = ConnectednessKernelAligner(
@@ -881,8 +1032,445 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         )
         self.set_data(X, y, y_var=y_var)
         cov, ns = self.gpdata.calc_covariance_U_sites(centered=False)
-        mu = self.aligner.fit(cov, ns, mean=y.mean(), method=method)
+        mu = self.aligner.fit(cov, ns, mean=y.mean())
         self.set_params(mu=mu)
+
+
+class SitesVCregression(GaussianProcessRegressor):
+    """
+    Site-specific Variance Component regression model for
+    sequence-function relationships.
+
+    This model enables the inference and prediction of a scalar function in
+    sequence spaces under a Gaussian Process prior. The prior is parameterized
+    by the contribution of different orders of interaction to the observed
+    genetic variability of a continuous phenotype.
+
+    Parameters
+    ----------
+    n_alleles : int, optional
+        The number of alleles per site. If not provided, it will be inferred
+        from the data.
+
+    seq_length : int, optional
+        The length of the genotype sequences. If not provided, it will be
+        inferred from the data.
+
+    genotypes : array-like, optional
+        A list or array of genotypes to be used in the interpolation.
+
+    alphabet_type : str, optional
+        The type of alphabet used for genotypes. Default is "custom".
+
+    lambdas : array-like, optional
+        Variance components for each order of interaction. If not provided,
+        they will be inferred during fitting.
+
+    beta : float, optional
+        The regularization parameter for the kernel alignment. Default is 0.
+
+    cross_validation : bool, optional
+        Whether to perform cross-validation to select the best penalization
+        constant for regularized variance component inference. Default is False.
+
+    nfolds : int, optional
+        The number of folds for cross-validation. Default is 5.
+
+    cv_loss_function : str, optional
+        The loss function to use during cross-validation. Options are
+        "frobenius_norm", "logL", or "r2". Default is "frobenius_norm".
+
+    num_beta : int, optional
+        The number of beta values to evaluate during cross-validation. Default is 20.
+
+    min_log_beta : float, optional
+        The minimum log10(beta) value for cross-validation. Default is -2.
+
+    max_log_beta : float, optional
+        The maximum log10(beta) value for cross-validation. Default is 7.
+
+    cg_rtol : float, optional
+        The relative tolerance for the conjugate gradient solver. Default is 1e-5.
+
+    cg_atol : float, optional
+        The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
+
+    progress : bool, optional
+        Whether to display progress bars during fitting. Default is True.
+    """
+
+    def __init__(
+        self,
+        n_alleles=None,
+        seq_length=None,
+        genotypes=None,
+        alphabet_type="custom",
+        lambdas=None,
+        beta=0,
+        cross_validation=False,
+        nfolds=5,
+        cv_loss_function="frobenius_norm",
+        num_beta=20,
+        min_log_beta=-5,
+        max_log_beta=10,
+        cg_rtol=1e-5,
+        cg_atol=1e-5,
+        progress=True,
+    ):
+        self.progress = progress
+        self.beta = beta
+        self.nfolds = nfolds
+        self.num_reg = num_beta
+        self.total_folds = self.nfolds * self.num_reg
+
+        self.min_log_reg = min_log_beta
+        self.max_log_reg = max_log_beta
+        self.run_cv = cross_validation
+        self.set_cv_loss_function(cv_loss_function)
+
+        self.define_space(
+            n_alleles=n_alleles,
+            seq_length=seq_length,
+            genotypes=genotypes,
+            alphabet_type=alphabet_type,
+        )
+        self.aligner = SitesVCKernelAligner(
+            n_alleles=self.n_alleles,
+            seq_length=self.seq_length,
+            beta=self.beta,
+        )
+        self.Us = np.array(list(product([False, True], repeat=self.seq_length)))
+
+        self.cg_rtol = cg_rtol
+        self.cg_atol = cg_atol
+        if lambdas is not None:
+            self.set_lambdas(lambdas)
+
+    def set_lambdas(self, lambdas=None):
+        K = VUKernel(self.n_alleles, self.seq_length, lambdas=lambdas)
+        self.lambdas = K.lambdas
+        super().__init__(
+            base_kernel=K,
+            progress=self.progress,
+            cg_rtol=self.cg_rtol,
+            cg_atol=self.cg_atol,
+        )
+        super().empty_cache()
+
+    def set_data(self, X, y, y_var=None, cov=None, ns=None):
+        """
+        Set the data for the Variance Component regression model.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_obs,)
+            Array containing the genotypes for which observations are provided.
+
+        y : array-like of shape (n_obs,)
+            Array containing the observed phenotypes corresponding to the genotypes in `X`.
+
+        y_var : array-like of shape (n_obs,), optional
+            Array containing the empirical or experimental variance for the measurements in `y`.
+            If not provided, it is assumed to be uniform or unknown.
+
+        cov : array-like, optional
+            Precomputed covariance matrix or related data. If not provided, it will be calculated
+            from the input data.
+
+        ns : array-like, optional
+            Additional data or parameters related to the model. If not provided, it will be
+            calculated from the input data.
+
+        Notes
+        -----
+        - Providing `cov` and `ns` can save computational resources, as they will not be recalculated
+          from the input data.
+        """
+        super().set_data(X, y, y_var=y_var)
+        self.cov = cov
+        self.ns = ns
+
+    def lambdas_to_variance(self, lambdas):
+        variance_components = (lambdas * self.K.m_U)[1:]
+        variance_components = variance_components / variance_components.sum()
+        return variance_components
+
+    def get_variance_components(self, lambdas=None):
+        r"""
+        Return the variance components as a DataFrame from :math:`\lambda`s.
+
+        Parameters
+        ----------
+        lambdas : array-like, optional
+            An array of eigenvalues representing the variance components. If not provided,
+            the model's current `lambdas` attribute will be used.
+
+        Returns
+        -------
+        pandas.DataFrame
+            A DataFrame containing the following columns:
+
+            - ``U``: Set of site U.
+            - ``k``: Number of sites in U (interaction order).
+            - ``k_jittered``: jittered k useful for plotting
+            - ``lambdas``: The input eigenvalues.
+            - ``lambdas_norm``: The input eigenvalues normalized by
+                the variance and size of sequence space.
+            - ``var_perc``: The percentage of variance explained by each component.
+            - ``var_perc_cum``: The cumulative percentage of variance explained.
+        """
+        if lambdas is None:
+            lambdas = self.lambdas
+        U = ["".join([str(int(p)) for p in U]) for U in self.Us]
+        k = self.Us.sum(1)
+        vc_perc = np.zeros(len(U))
+        vc_perc[1:] = self.lambdas_to_variance(lambdas) * 100
+        k0 = self.aligner.predict(lambdas)[0]
+        df = pd.DataFrame(
+            {
+                "U": U,
+                "k": k,
+                "k_jittered": np.random.normal(k, scale=0.05),
+                "lambdas": lambdas,
+                "lambdas_norm": lambdas / (k0 * self.n_genotypes),
+                "var_perc": vc_perc,
+                "var_perc_cum": np.cumsum(vc_perc),
+            }
+        )
+        return df
+
+    def get_Pway_epistatic_coeffs_prior_statistics(self, P=2):
+        """
+        Return the prior statistics of epistatic coefficients for interactions
+        of order P across all possible subsets of P sites.
+
+        Parameters
+        ----------
+        P : int
+            The order of interaction for which to calculate the prior expectation
+            for statistics of the distribution of local P-way epistatic coefficients.
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame containing the following columns:
+            - 'U': Specific combination of sites.
+            - 'rmsec': The root mean of the average squared local epistatic coefficient at sites U.
+            - 'rmsbgec': The root mean of the average squared background-averaged local epistatic coefficient at sites U.
+            - 'rmvec': The root mean of the average variance in local epistatic coefficient at sites U.
+        """
+        constant = 2**P / self.n_alleles ** (self.seq_length - P)
+
+        sites = np.arange(self.seq_length)
+        records = []
+        for U in combinations(sites, P):
+            U = np.array(U, dtype=int)
+
+            # Second moments
+            lambda_V_idx = np.all(self.Us[:, U], axis=1)
+            V_minus_P = self.Us[lambda_V_idx].sum(1) - P
+            m_V_over_m_U = (self.n_alleles - 1) ** V_minus_P
+            lambda_V = self.lambdas[lambda_V_idx]
+            msec = constant * np.sum(m_V_over_m_U * lambda_V)
+
+            # Squared background-averaged local epistatic coefficients
+            lambda_U = lambda_V[V_minus_P == 0]
+            msbgec = constant * lambda_U
+
+            # Variance statistics
+            mvec = msec - msbgec
+
+            record = {
+                "U": ",".join([str(int(p)) for p in U]),
+                "rmsec": np.sqrt(msec),
+                "rmsbgec": np.sqrt(msbgec),
+                "rmvec": np.sqrt(mvec),
+            }
+            records.append(record)
+        df = pd.DataFrame(records)
+        return df
+
+    def get_params(self):
+        return np.log(self.lambdas)
+
+    def get_prior_correlations_df(self, centered=True):
+        """
+        Compute prior correlations for pairs of sequences
+        differing at all possible combinations of sites U.
+
+        Returns
+        -------
+        pandas.DataFrame
+            DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
+            - d: number of sites in the set
+            - pred_cor: predicted autocovariance (from the current aligner) normalized likewise
+            - d_jittered: jittered d useful for plotting
+
+        """
+        sites = np.array(["".join(x) for x in self.Us.astype(int).astype(str)])
+        d = self.Us.sum(1)
+
+        lambdas = self.lambdas
+        if centered:
+            lambdas = lambdas.copy()
+            lambdas[0] = 0.0
+        pred_covs = self.aligner.predict(lambdas)
+        pred_corrs = pred_covs / pred_covs[0]
+
+        df = pd.DataFrame(
+            {
+                "D": sites,
+                "d": d,
+                "pred_cor": pred_corrs,
+                "d_jittered": np.random.normal(d, scale=0.05),
+            },
+        )
+        return df
+
+    def get_empirical_pred_correlations_df(self, centered=True):
+        """
+        Compute empirical and predicted correlations for pairs of sequences
+        differing at all possible combinations of sites U.
+
+        Parameters
+        ----------
+        centered : bool, optional
+            By default, center the observed phenotypes by their sample mean
+            and remove the constant component from the predicted kernel.
+            Set to False to compare the second moments used in kernel
+            alignment, each normalized by its zero-lag value.
+
+        Returns
+        -------
+        pandas.DataFrame
+            DataFrame indexed by concatenated site labels with columns
+            - D: concatenated site labels
+            - d: number of sites in the set
+            - n: number of observations for that set
+            - emp_cor: empirical autocovariance normalized by the zero-lag value
+            - pred_cor: predicted autocovariance (from the current aligner) normalized likewise
+            - d_jittered: jittered d useful for plotting
+
+        """
+        obs_covs, ns = self.gpdata.calc_covariance_U_sites(centered=centered)
+        obs_corrs = obs_covs / obs_covs[0]
+        df = self.get_prior_correlations_df(centered=centered)
+        df["emp_cor"] = obs_corrs
+        df["n"] = ns
+        return df
+
+    def process_data(self, data):
+        X, y, y_var = data
+        if hasattr(self, "gpdata"):
+            # Reuse the sequence space while keeping the fitted observations.
+            gpdata = copy(self.gpdata)
+        else:
+            gpdata = GPDataSummarizer(genotypes=X)
+        gpdata.set_data(X, y, y_var=y_var)
+        cov, ns = gpdata.calc_covariance_U_sites(centered=False)
+        return (X, y, y_var, cov, ns)
+
+    def set_cv_loss_function(self, cv_loss_function):
+        allowed_functions = ["frobenius_norm", "logL", "r2"]
+        if cv_loss_function not in allowed_functions:
+            msg = "Loss function {} not allowed. Choose from {}"
+            raise ValueError(msg.format(cv_loss_function, allowed_functions))
+        self.cv_loss_function = cv_loss_function
+
+    def cv_fit(self, data, beta, method="L-BFGS-B"):
+        X, y, y_var, cov, ns = data
+        self.set_data(X=X, y=y, y_var=y_var, cov=cov, ns=ns)
+        lambdas = self._fit(beta, method=method)
+        return lambdas
+
+    def cv_evaluate(self, data, lambdas):
+        X, y, y_var, cov, ns = data
+
+        if self.cv_loss_function == "frobenius_norm":
+            self.aligner.set_data(cov, ns)
+            residuals = self.aligner.frobenius_norm.calc_weighted_residuals_from_lambdas(
+                lambdas
+            )
+            loss = residuals @ residuals
+
+        else:
+            self.set_lambdas(lambdas)
+            ypred = self.predict(X)["f"].values
+
+            if self.cv_loss_function == "logL":
+                loss = -norm.logpdf(y, loc=ypred, scale=np.sqrt(y_var)).sum()
+            elif self.cv_loss_function == "r2":
+                loss = -(pearsonr(ypred, y)[0] ** 2)
+            else:
+                msg = "Allowed loss functions are [frobenius_norm, r2, logL]"
+                raise ValueError(msg)
+
+        return loss
+
+    def _fit(self, beta=None, method="L-BFGS-B"):
+        if beta is None:
+            beta = self.beta
+
+        cov, ns = self.cov, self.ns
+        if cov is None or ns is None:
+            cov, ns = self.gpdata.calc_covariance_U_sites(centered=False)
+
+        self.aligner.regularizer.set_beta(beta)
+        lambdas = self.aligner.fit(
+            cov, ns, mean=self.likelihood.y.mean(), method=method
+        )
+        return lambdas
+
+    def fit(self, X, y, y_var=None, method="L-BFGS-B"):
+        """
+        Infers the Site(s) specificVariance Components from the provided data.
+
+        This method infers the variance components, which represent the relative
+        contribution of different orders of interaction to the variability in the
+        sequence-function relationships. Variance components are determined through
+        kernel alignment with the empirical U-site covariance function.
+
+        After fitting, the optimal variance components (`lambdas`) are stored in
+        the `VCregression.lambdas` attribute for use in predictions.
+
+        Parameters
+        ----------
+        X : array-like of shape (n_obs,)
+            Array containing the genotypes for which observations are provided
+            in `y`.
+
+        y : array-like of shape (n_obs,)
+            Array containing the observed phenotypes corresponding to the
+            genotypes in `X`.
+
+        y_var : array-like of shape (n_obs,), optional
+            Array containing the empirical or experimental variance for the
+            measurements in `y`. If not provided, it is assumed to be uniform
+            or unknown.
+
+        method : str, optional
+            Optimization method to use during kernel alignment. Default is 'L-BFGS-B'.
+        """
+
+        t0 = time()
+        self.define_space(genotypes=X)
+        self.aligner = SitesVCKernelAligner(
+            n_alleles=self.n_alleles,
+            seq_length=self.seq_length,
+            beta=self.beta,
+        )
+        self.set_data(X, y, y_var=y_var)
+
+        if self.run_cv:
+            self.fit_beta_cv()
+            self.set_data(X, y, y_var=y_var)
+
+        lambdas = self._fit(method=method)
+
+        self.fit_time = time() - t0
+        self.set_lambdas(lambdas)
+        self.vc_df = self.get_variance_components(lambdas)
 
 
 class SeqDEFT(GeneralizedGaussianProcessRegressor, _DeltaPpriorGP):
@@ -1130,7 +1718,7 @@ class SeqDEFT(GeneralizedGaussianProcessRegressor, _DeltaPpriorGP):
             self.opt_res = None
 
         elif np.isfinite(self.a):
-            phi = self.calc_posterior_mean(phi0=phi0)
+            phi = self.calc_f_posterior_mean(phi0=phi0)
 
         else:
             b0 = self.phi_to_b(phi0)

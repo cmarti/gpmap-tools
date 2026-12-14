@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 from itertools import chain, combinations, product
 from typing import List, Optional
 
@@ -8,11 +7,14 @@ from scipy.special import comb
 from tqdm import tqdm
 
 from gpmap.linop import (
+    BackgroundAverageEpistaticCoeffOperator,
     CovarianceDistanceOperator,
     CovarianceSitesOperator,
     DeltaPOperator,
+    DeltaUDOperator,
     DeltaUOperator,
     ProjectionOperator,
+    VUMutationOperator,
     VUProjectionOperator,
 )
 from gpmap.matrix import kron, quad, reciprocal
@@ -83,7 +85,7 @@ class GPmapSummarizer:
         vcs["variance_perc_cum"] = np.cumsum(vcs["variance_perc"])
         return vcs
 
-    def calc_root_mean_squared_epistatic_coeff(self, P=2, f=None):
+    def calc_root_mean_squared_epistatic_coeff(self, P=2):
         """
         Compute root mean squared epistatic coefficient of order `P`
         across all possible combinations of P mutations in the complete
@@ -95,24 +97,18 @@ class GPmapSummarizer:
             The order of local epistatic coefficients to compute e.g. P=1
             reflects mutational effects, P=2 epistatic coefficients, etc.
 
-        f : array-like, optional
-            Phenotype values for every genotype in lexicographic order.
-            If None, the instance attribute `self.f` is used. If both are None,
-            a ValueError is raised.
-
         Returns
         -------
         rmsec : float
             Root mean squared epistatic coefficient of order `P`
         """
-        f = self.get_f(f)
         Delta = DeltaPOperator(self.n_alleles, self.seq_length, P)
-        rmsec = np.sqrt(quad(Delta, f) / Delta.n_p_faces)
+        rmsec = np.sqrt(quad(Delta, self.f) / Delta.n_p_faces)
         return rmsec
-    
-    def calc_U_root_mean_squared_epistatic_coeffs(self, P=2, f=None):
+
+    def calc_U_root_mean_squared_epistatic_coeffs(self, P=2):
         """
-        Compute root mean squared P-way epistatic coefficient 
+        Compute root mean squared P-way epistatic coefficient
         for each possible all possible combinations of P mutations
         in the complete genotype-phenotype map.
 
@@ -122,29 +118,22 @@ class GPmapSummarizer:
             The order of local epistatic coefficients to compute e.g. P=1
             reflects mutational effects, P=2 epistatic coefficients, etc.
 
-        f : array-like, optional
-            Phenotype values for every genotype in lexicographic order.
-            If None, the instance attribute `self.f` is used. If both are None,
-            a ValueError is raised.
-
         Returns
         -------
         rmsec : pd.DataFrame
             Root mean squared epistatic coefficient of order for each
             combination of sites U.
         """
-        f = self.get_f(f)
-        
         rmsecs = []
         for U in combinations(self.positions, P):
-            DeltaU = DeltaUOperator(self.n_alleles, self.seq_length, U)
-            rmsec = np.sqrt(quad(DeltaU, f) / DeltaU.n_U_faces)
+            asec = self.calc_U_avg_squared_epistatic_coeff(U)
+            rmsec = np.sqrt(asec)
             rmsecs.append(list(U) + [rmsec])
-        columns = [f'site{i+1}' for i in range(P)] + ['rmsec']
+        columns = [f"site{i + 1}" for i in range(P)] + ["rmsec"]
         rmsecs = pd.DataFrame(rmsecs, columns=columns)
         return rmsecs
 
-    def calc_V_k_variance_components(self, f=None):
+    def calc_V_k_variance_components(self):
         """
         Compute variance components contributed by interactions of each order k.
 
@@ -153,12 +142,6 @@ class GPmapSummarizer:
         method projects `f` onto the corresponding subspace using
         ProjectionOperator and computes its norm.
 
-        Parameters
-        ----------
-        f : array-like, optional
-            Phenotype values for every genotype in lexicographic order.
-            If None, the instance attribute `self.f` is used. If both are None,
-            a ValueError is raised.
 
         Returns
         -------
@@ -174,17 +157,15 @@ class GPmapSummarizer:
         -----
         Percentages are scaled so that the sum of ``variance_perc`` is 100.
         """
-        f = self.get_f(f)
-
         vcs = []
         for k in np.arange(1, self.seq_length + 1):
             P_k = ProjectionOperator(self.n_alleles, self.seq_length, k=k)
-            vcs.append({"k": k, "variance": quad(P_k, f)})
+            vcs.append({"k": k, "variance": quad(P_k, self.f)})
         vcs = pd.DataFrame(vcs)
         vcs = self.calc_variance_perc(vcs)
         return vcs
 
-    def calc_V_U_variance_components(self, f=None):
+    def calc_V_U_variance_components(self):
         """
         Compute variance components contributed by interactions between every
         possible subset of sites U.
@@ -193,13 +174,6 @@ class GPmapSummarizer:
         genetic interactions involving all subsets of sites U. For each U this
         method projects `f` onto the corresponding subspace using
         VUProjectionOperator and computes its norm.
-
-        Parameters
-        ----------
-        f : array-like, optional
-            Phenotype values for every genotype in lexicographic order.
-            If None, the instance attribute `self.f` is used. If both are None,
-            a ValueError is raised.
 
         Returns
         -------
@@ -216,13 +190,13 @@ class GPmapSummarizer:
         -----
         Percentages are scaled so that the sum of ``variance_perc`` is 100.
         """
-        f = self.get_f(f)
-
         V_U_vcs = []
         for k in range(1, 10):
             for U in combinations(self.positions, k):
                 P_U = VUProjectionOperator(self.n_alleles, self.seq_length, U)
-                V_U_vcs.append({"U": set(U), "k": k, "variance": quad(P_U, f)})
+                V_U_vcs.append(
+                    {"U": set(U), "k": k, "variance": quad(P_U, self.f)}
+                )
         V_U_vcs = pd.DataFrame(V_U_vcs)
         V_U_vcs = self.calc_variance_perc(V_U_vcs)
         return V_U_vcs
@@ -337,6 +311,524 @@ class GPmapSummarizer:
         vcs = pd.DataFrame(vcs)
         vcs["variance_perc"] = 100 * vcs["variance"] / total_variance
         return vcs
+
+    def calc_U_avg_squared_epistatic_coeff(
+        self, U, U_alleles=None, D=None, D_alleles=None
+    ):
+        """
+        Compute the average of squared epistatic coefficients at sites U
+        across all genetic backgrounds.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D : tuple of int, optional
+            Subset of sites at which to consider genetic backgrounds
+            specified by `D_alleles`.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele to average over at sites D.
+
+        Returns
+        -------
+        float
+            The average of squared epistatic coefficients at sites U.
+        """
+        DeltaU = DeltaUOperator(
+            self.n_alleles,
+            self.seq_length,
+            U,
+            U_alleles=U_alleles,
+            D=D,
+            D_alleles=D_alleles,
+        )
+        avg_squared_epistatic_coeff = quad(DeltaU, self.f) / DeltaU.n_U_faces
+        return avg_squared_epistatic_coeff
+
+    def calc_U_avg_squared_mean_epistatic_coeff(
+        self, U, U_alleles=None, D=None, D_alleles=None
+    ):
+        """
+        Compute the average of squared background-averaged epistatic
+        coefficients at sites U across all genetic backgrounds.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D : tuple of int, optional
+            Subset of sites at which genetic backgrounds differ.
+        D_alleles : tuple of tuples of int, optional
+            Averages are computed over genetic backgrounds with only these
+            alleles at sites D. If None, averages are computed over all genetic backgrounds.
+
+        Returns
+        -------
+        float
+            The average of squared mean epistatic coefficients at sites U.
+        """
+        A = VUMutationOperator(
+            self.n_alleles,
+            self.seq_length,
+            U,
+            U_alleles,
+            D=D if D_alleles is not None else None,
+            D_alleles=D_alleles,
+        )
+        avg_sq_mean_epistatic_coeff = quad(A, self.f) / A.n_coeffs
+        return avg_sq_mean_epistatic_coeff
+
+    def calc_Gamma_U_D(self, U, D, U_alleles=None, D_alleles=None):
+        """
+        Compute the Gamma statistic measuring the predictability of
+        epistatic coefficients between sites U across genetic backgrounds
+        differing at sites D.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        D : tuple of int
+            Subset of sites at which genetic backgrounds differ.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites D to consider.
+
+        Returns
+        -------
+        float
+            The Gamma statistic for the specified subset of sites and distance.
+        """
+        DeltaUD = DeltaUDOperator(
+            self.n_alleles,
+            self.seq_length,
+            U,
+            D,
+            U_alleles=U_alleles,
+            D_alleles=D_alleles,
+        )
+        Gamma_U_D = quad(DeltaUD, self.f) / DeltaUD.n_coeffs
+        return Gamma_U_D
+
+    def calc_gamma_U_D(self, U, D, U_alleles=None, D_alleles=None):
+        """
+        Compute the gamma statistic measuring the predictability of
+        epistatic coefficients between sites U across genetic backgrounds
+        differing at sites D normalized by the variance in epistatic
+        coefficients at sites U.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        D : tuple of int
+            Subset of sites at which genetic backgrounds differ.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites D to consider.
+
+        Returns
+        -------
+        float
+            The gamma statistic for the specified subset of sites and distance.
+        """
+        Gamma_U_D = self.calc_Gamma_U_D(
+            U, D, U_alleles=U_alleles, D_alleles=D_alleles
+        )
+
+        if D_alleles is None:
+            A = DeltaUOperator(
+                self.n_alleles, self.seq_length, U, U_alleles=U_alleles, D=D
+            )
+            denom = quad(A, self.f) / A.n_U_faces
+        else:
+            D_alleles_1 = [[x[0]] for x in D_alleles]
+            D_alleles_2 = [[x[1]] for x in D_alleles]
+            A1 = DeltaUOperator(
+                self.n_alleles,
+                self.seq_length,
+                U,
+                U_alleles=U_alleles,
+                D=D,
+                D_alleles=D_alleles_1,
+            )
+            A2 = DeltaUOperator(
+                self.n_alleles,
+                self.seq_length,
+                U,
+                U_alleles=U_alleles,
+                D=D,
+                D_alleles=D_alleles_2,
+            )
+            n = A1.n_U_faces
+            q1 = quad(A1, self.f)
+            q2 = quad(A2, self.f)
+            denom = np.sqrt(q1) * np.sqrt(q2) / n
+
+        gamma_U_D = Gamma_U_D / denom
+        return gamma_U_D
+
+    def calc_background_avg_epistatic_coeff(
+        self, U, U_alleles, D=None, D_alleles=None
+    ):
+        """
+        Compute the background-averaged epistatic coefficients at sites U
+        across all genetic backgrounds.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D : tuple of int, optional
+            Subset of sites at which to consider genetic backgrounds
+            specified by `D_alleles`.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele to average over at sites D.
+
+        Returns
+        -------
+        float
+            The background-averaged epistatic coefficients at sites U.
+        """
+        A = BackgroundAverageEpistaticCoeffOperator(
+            self.n_alleles,
+            self.seq_length,
+            U,
+            U_alleles=U_alleles,
+            D=D,
+            D_alleles=D_alleles,
+        )
+        avg_epistatic_coeff = A @ self.f
+        return avg_epistatic_coeff[0]
+
+    def calc_epistatic_coeff_variance(
+        self, U, U_alleles, D=None, D_alleles=None
+    ):
+        """
+        Compute the variance in epistatic coefficients at sites U
+        across all genetic backgrounds.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D : tuple of int, optional
+            Subset of sites at which to consider genetic backgrounds
+            specified by `D_alleles`.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele to average over at sites D.
+
+        Returns
+        -------
+        float
+            The variance in epistatic coefficients at sites U.
+        """
+        mec = self.calc_background_avg_epistatic_coeff(
+            U, U_alleles=U_alleles, D=D, D_alleles=D_alleles
+        )
+        msec = self.calc_U_avg_squared_epistatic_coeff(
+            U, U_alleles=U_alleles, D=D, D_alleles=D_alleles
+        )
+        variance = msec - mec**2
+        return variance
+
+    def calc_covariance_U_D(self, U, D, U_alleles=None, D_alleles=None):
+        """
+        Compute the covariance in epistatic coefficients at sites U
+        across genetic backgrounds differing at sites D.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        D : tuple of int
+            Subset of sites at which genetic backgrounds differ.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites D to consider.
+
+        Returns
+        -------
+        float
+            The covariance in epistatic coefficients for the specified
+            subset of sites and distance.
+        """
+        Gamma_U_D = self.calc_Gamma_U_D(
+            U, D, U_alleles=U_alleles, D_alleles=D_alleles
+        )
+        if D_alleles is None:
+            asmec = self.calc_U_avg_squared_mean_epistatic_coeff(
+                U, U_alleles=U_alleles, D=D, D_alleles=D_alleles
+            )
+            covariance_U_D = Gamma_U_D - asmec
+        else:
+            D_alleles_1 = [[x[0]] for x in D_alleles]
+            D_alleles_2 = [[x[1]] for x in D_alleles]
+            mec1 = self.calc_background_avg_epistatic_coeff(
+                U, U_alleles, D=D, D_alleles=D_alleles_1
+            )
+            mec2 = self.calc_background_avg_epistatic_coeff(
+                U, U_alleles, D=D, D_alleles=D_alleles_2
+            )
+            covariance_U_D = Gamma_U_D - mec1 * mec2
+
+        return covariance_U_D
+
+    def calc_correlation_U_D(self, U, D, U_alleles=None, D_alleles=None):
+        """
+        Compute the correlation in epistatic coefficients at sites U
+        across genetic backgrounds differing at sites D.
+
+        Parameters
+        ----------
+        U : tuple of int
+            Subset of sites to consider epistatic coefficients.
+        D : tuple of int
+            Subset of sites at which genetic backgrounds differ.
+        U_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites U to consider.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites D to consider.
+
+        Returns
+        -------
+        float
+            The correlation in epistatic coefficients for the specified
+            subset of sites and distance.
+        """
+        covariance_U_D = self.calc_covariance_U_D(
+            U, D, U_alleles=U_alleles, D_alleles=D_alleles
+        )
+        
+        if D_alleles is None:
+            variance = self.calc_covariance_U_D(
+                U, [], U_alleles=U_alleles, D_alleles=None
+            )
+            denom = variance
+            
+        else:
+            D_alleles_1 = [[x[0]] for x in D_alleles]
+            D_alleles_2 = [[x[1]] for x in D_alleles]
+            var1 = self.calc_epistatic_coeff_variance(
+                U, U_alleles, D=D, D_alleles=D_alleles_1
+            )
+            var2 = self.calc_epistatic_coeff_variance(
+                U, U_alleles, D=D, D_alleles=D_alleles_2
+            )
+            denom  = (np.sqrt(var1) * np.sqrt(var2))
+        
+        if denom == 0.:
+            return np.nan
+            
+        correlation_U_D = covariance_U_D / denom
+        return correlation_U_D
+
+    def calc_gamma_i_to_j(self):
+        """
+        Compute the gamma statistic measuring the effect of mutations
+        at site i on the predictability of the effects of mutations at
+        site j as described by
+
+        Ferreti et al. (2016). Measuring epistasis in fitness landscapes:
+        The correlation of fitness effects of mutations. Journal of Theoretical
+        Biology. 10.1016/j.jtbi.2016.01.037
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame with columns 'site_i', 'site_j', 'gamma', and 'correlation'
+            containing the gamma statistics for all pairs of sites.
+        """
+        gammas = []
+        for i, j in combinations(self.positions, 2):
+            U, D = [j], [i]
+
+            gamma_ij = self.calc_gamma_U_D(U, D)
+            corr_ij = self.calc_correlation_U_D(U, D)
+            gammas.append(
+                {
+                    "site_i": i,
+                    "site_j": j,
+                    "gamma": gamma_ij,
+                    "correlation": corr_ij,
+                }
+            )
+
+            U, D = [i], [j]
+            gamma_ji = self.calc_gamma_U_D(U, D)
+            corr_ji = self.calc_correlation_U_D(U, D)
+            gammas.append(
+                {
+                    "site_i": j,
+                    "site_j": i,
+                    "gamma": gamma_ji,
+                    "correlation": corr_ji,
+                }
+            )
+
+        return pd.DataFrame(gammas)
+
+    def calc_gamma_ij_D(self, D):
+        """
+        Compute the gamma statistics measuring the effect of mutations D
+        on the predictability of local epistatic coefficients between every
+        possible pair of sites.
+
+        Parameters
+        ----------
+        D : list of int
+            Subset of sites at which genetic backgrounds differ.
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame with columns 'site_i', 'site_j', 'gamma', and 'correlation'
+            containing the gamma statistics for all pairs of sites.
+        """
+        gammas = []
+        positions = [i for i in range(self.seq_length) if i not in D]
+        for i, j in combinations(positions, 2):
+            U = [i, j]
+            gamma_ij = self.calc_gamma_U_D(U, D=D)
+            corr_ij = self.calc_correlation_U_D(U, D=D)
+            gammas.append(
+                {
+                    "site_i": i,
+                    "site_j": j,
+                    "gamma": gamma_ij,
+                    "correlation": corr_ij,
+                }
+            )
+
+        return pd.DataFrame(gammas)
+
+    def calc_gamma_AiBi_to_AjBj(self):
+        """
+        Compute the gamma statistic measuring the effect of mutation
+        A_i to B_i at position i on the predictability of the effect
+        of mutation A_j to B_j at position j as introduced by
+
+        Bank et al. (2016). On the (un)predictability of a large
+        intragenic fitness landscape. PNAS. 10.1073/pnas.1612676113
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame with columns 'AiBi', 'AjBj', 'gamma', and 'correlation'
+            containing the gamma statistics for all pairs of sites.
+        """
+
+        gammas = []
+        mutations = list(combinations(range(self.n_alleles), 2))
+
+        for i, j in combinations(self.positions, 2):
+
+            for (A_i, B_i), (A_j, B_j) in product(mutations, repeat=2):
+                D, U = [i], [j]
+                U_alleles = [(A_j, B_j)]
+                D_alleles = [(A_i, B_i)]
+
+                gamma_ij = self.calc_gamma_U_D(
+                    U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                corr_ij = self.calc_correlation_U_D(
+                    U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                gammas.append(
+                    {
+                        "site_i": i,
+                        "A_i": A_i,
+                        "B_i": B_i,
+                        "site_j": j,
+                        "A_j": A_j,
+                        "B_j": B_j,
+                        "gamma": gamma_ij,
+                        "correlation": corr_ij,
+                    }
+                )
+
+                # Reverse order
+                D, U = [j], [i]
+                U_alleles = [(A_i, B_i)]
+                D_alleles = [(A_j, B_j)]
+                gamma_ji = self.calc_gamma_U_D(
+                    U, D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                corr_ji = self.calc_correlation_U_D(
+                    U, D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                gammas.append(
+                    {
+                        "site_i": j,
+                        "A_i": A_j,
+                        "B_i": B_j,
+                        "site_j": i,
+                        "A_j": A_i,
+                        "B_j": B_i,
+                        "gamma": gamma_ji,
+                        "correlation": corr_ji,
+                    }
+                )
+
+        return pd.DataFrame(gammas)
+
+    def calc_gamma_AiBiAjBj_D(self, D, D_alleles):
+        """
+        Compute the gamma statistics measuring the effect of mutations at
+        sites D specified by D_alleles on the predictability of local
+        epistatic coefficients between every possible pair of mutations
+        at other sites.
+
+        Parameters
+        ----------
+        D : tuple of int
+            Subset of sites at which genetic backgrounds differ.
+        D_alleles : tuple of tuples of int, optional
+            Specific allele pairs at sites D to consider.
+
+        Returns
+        -------
+        pd.DataFrame
+            A DataFrame with columns 'site_i', 'site_j', 'gamma', and 'correlation'
+            containing the gamma statistics for all pairs of sites.
+        """
+        gammas = []
+        allele_pairs = list(combinations(range(self.n_alleles), 2))
+        positions = [i for i in range(self.seq_length) if i not in D]
+        for i, j in combinations(positions, 2):
+            for (A_i, B_i), (A_j, B_j) in product(allele_pairs, repeat=2):
+                U_alleles = [(A_i, B_i), (A_j, B_j)]
+                gamma = self.calc_gamma_U_D(
+                    [i, j], D=D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                corr = self.calc_correlation_U_D(
+                    [i, j], D=D, U_alleles=U_alleles, D_alleles=D_alleles
+                )
+                gammas.append(
+                    {
+                        "site_i": i,
+                        "A_i": A_i,
+                        "B_i": B_i,
+                        "site_j": j,
+                        "A_j": A_j,
+                        "B_j": B_j,
+                        "gamma": gamma,
+                        "correlation": corr,
+                    }
+                )
+
+        return pd.DataFrame(gammas)
 
 
 class GPDataSummarizer(SequenceSpaceRelatedObject):
@@ -558,7 +1050,9 @@ class GPDataSummarizer(SequenceSpaceRelatedObject):
         from ``kron([[-1, 1]] * P)``.
         """
         if P < 1 or P > self.seq_length:
-            msg = f"P must be between 1 and sequence length of {self.seq_length}"
+            msg = (
+                f"P must be between 1 and sequence length of {self.seq_length}"
+            )
             raise ValueError(msg)
 
         v = dict(zip(self.X, self.y))

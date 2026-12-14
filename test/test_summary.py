@@ -1,14 +1,13 @@
-#!/usr/bin/env python
 import unittest
+from itertools import combinations, product
 
 import numpy as np
 import pandas as pd
-
-from itertools import product
 from scipy.special import comb
+
 from gpmap.datasets import DataSet
 from gpmap.inference import VCregression
-from gpmap.summary import GPmapSummarizer, GPDataSummarizer
+from gpmap.summary import GPDataSummarizer, GPmapSummarizer
 
 
 class GPmapSummaryTests(unittest.TestCase):
@@ -32,59 +31,70 @@ class GPmapSummaryTests(unittest.TestCase):
 
     def test_root_mean_squared_epistatic_coeff_constant(self):
         f = np.array([1, 1, 1, 1])
-        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2, f=f)
+        self.summarizer.set_f(f)
+        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2)
         assert np.allclose(rmsec, 0)
 
     def test_root_mean_squared_epistatic_coeff_additive(self):
         f = np.array([1, 0, 0, -1])
-        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2, f=f)
+        self.summarizer.set_f(f)
+        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2)
         assert np.allclose(rmsec, 0)
 
     def test_root_mean_squared_epistatic_coeff_pairwise(self):
         f = np.array([1, -1, -1, 1])
-        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2, f=f)
+        self.summarizer.set_f(f)
+        rmsec = self.summarizer.calc_root_mean_squared_epistatic_coeff(P=2)
         assert np.allclose(rmsec, 4.0)
 
     def test_root_U_mean_squared_epistatic_coeffs(self):
         summarizer = GPmapSummarizer(2, 3)
         f = np.array([1, -1, -1, 1, 1, -1, -1, 1])
-        rmsecs = summarizer.calc_U_root_mean_squared_epistatic_coeffs(P=2, f=f)
+        summarizer.set_f(f)
+        rmsecs = summarizer.calc_U_root_mean_squared_epistatic_coeffs(P=2)
         assert np.allclose(rmsecs["rmsec"], [0, 0, 4.0])
 
     def test_calc_V_k_variance_components_constant(self):
         f = np.array([1, 1, 1, 1])
-        k_vcs = self.summarizer.calc_V_k_variance_components(f)
+        self.summarizer.set_f(f)
+        k_vcs = self.summarizer.calc_V_k_variance_components()
         assert k_vcs.shape[0] == 2
         assert np.allclose(k_vcs["variance"], 0)
 
     def test_calc_V_k_variance_components_additive(self):
         f = np.array([1, 0, 0, -1])
-        k_vcs = self.summarizer.calc_V_k_variance_components(f)
+        self.summarizer.set_f(f)
+        k_vcs = self.summarizer.calc_V_k_variance_components()
         assert np.allclose(k_vcs["variance"], [2, 0])
 
     def test_calc_V_k_variance_components_pairwise(self):
         f = np.array([1, -1, -1, 1])
-        k_vcs = self.summarizer.calc_V_k_variance_components(f)
+        self.summarizer.set_f(f)
+        k_vcs = self.summarizer.calc_V_k_variance_components()
         assert np.allclose(k_vcs["variance"], [0, 4])
 
     def test_calc_V_U_variance_components_constant(self):
         f = np.array([1, 1, 1, 1.0])
-        V_U_vcs = self.summarizer.calc_V_U_variance_components(f)
+        self.summarizer.set_f(f)
+        V_U_vcs = self.summarizer.calc_V_U_variance_components()
         assert np.allclose(V_U_vcs["variance"], 0)
 
     def test_calc_V_U_variance_components_site1(self):
         f = np.array([1, 1, -1, -1.0])
-        V_U_vcs = self.summarizer.calc_V_U_variance_components(f)
+        self.summarizer.set_f(f)
+        V_U_vcs = self.summarizer.calc_V_U_variance_components()
         assert np.allclose(V_U_vcs["variance"], [4, 0, 0])
 
     def test_calc_V_U_variance_components_site2(self):
         f = np.array([1, -1, 1, -1.0])
-        V_U_vcs = self.summarizer.calc_V_U_variance_components(f)
+        self.summarizer.set_f(f)
+        V_U_vcs = self.summarizer.calc_V_U_variance_components()
         assert np.allclose(V_U_vcs["variance"], [0, 4, 0])
 
     def test_calc_V_U_variance_components_pairwise(self):
         f = np.array([1, -1, -1, 1.0])
-        V_U_vcs = self.summarizer.calc_V_U_variance_components(f)
+        self.summarizer.set_f(f)
+        V_U_vcs = self.summarizer.calc_V_U_variance_components()
         assert np.allclose(V_U_vcs["variance"], [0, 0, 4])
 
     def test_calc_sites_not_in_U_error(self):
@@ -107,6 +117,388 @@ class GPmapSummaryTests(unittest.TestCase):
         assert pairs_vcs.shape[0] == 1
         assert np.allclose(pairs_vcs["variance"], 1)
         assert np.allclose(pairs_vcs["variance_perc"], 100)
+
+    def test_calc_gamma_U_D_errors(self):
+        f = np.array([1, -1, -1, 1])
+        self.summarizer.set_f(f)
+
+        with self.assertRaises(ValueError):
+            self.summarizer.calc_gamma_U_D(U=[0, 1], D=[0, 1])
+
+        with self.assertRaises(ValueError):
+            self.summarizer.calc_gamma_U_D(U=[0, 1, 2], D=[])
+
+    def test_calc_gamma_U_D_additive(self):
+        f = np.array([1, 0, 0, -1])
+        self.summarizer.set_f(f)
+
+        gamma_1_to_2 = self.summarizer.calc_gamma_U_D(U=[1], D=[0])
+        assert np.allclose(gamma_1_to_2, 1.0)
+
+        gamma_2_to_1 = self.summarizer.calc_gamma_U_D(U=[0], D=[1])
+        assert np.allclose(gamma_2_to_1, 1.0)
+
+        alleles = [(0, 1)]
+        gamma_1_to_2 = self.summarizer.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_1_to_2, 1.0)
+
+        gamma_2_to_1 = self.summarizer.calc_gamma_U_D(
+            U=[0], D=[1], U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_2_to_1, 1.0)
+
+    def test_calc_gamma_U_D_anticorrelated(self):
+        f = np.array([1, -1, -1, 1])
+        self.summarizer.set_f(f)
+
+        gamma_1_to_2 = self.summarizer.calc_gamma_U_D(U=[1], D=[0])
+        assert np.allclose(gamma_1_to_2, -1.0)
+
+        gamma_2_to_1 = self.summarizer.calc_gamma_U_D(U=[0], D=[1])
+        assert np.allclose(gamma_2_to_1, -1.0)
+
+        alleles = [(0, 1)]
+        gamma_1_to_2 = self.summarizer.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_1_to_2, -1.0)
+
+        gamma_2_to_1 = self.summarizer.calc_gamma_U_D(
+            U=[0], D=[1], U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_2_to_1, -1.0)
+
+    def test_calc_Gamma_U_D_alleles(self):
+        f = np.array([1, 0, 0, -2])
+        self.summarizer.set_f(f)
+        U, D = [1], [0]
+        gamma_UD = self.summarizer.calc_Gamma_U_D(U, D)
+        
+        alleles = [(0, 1)]
+        gamma_UD_alleles = self.summarizer.calc_Gamma_U_D(
+            U, D, U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_UD_alleles, gamma_UD)
+        
+        alleles = [(1, 0)]
+        gamma_UD_alleles = self.summarizer.calc_Gamma_U_D(
+            U, D, U_alleles=alleles, D_alleles=alleles
+        )
+        assert np.allclose(gamma_UD_alleles, gamma_UD)
+    
+    def test_calc_Gamma_U_D_alleles_multiallelic(self):
+        f = np.random.normal(size=9)
+        s = GPmapSummarizer(3, 2, f=f)
+        U, D = [1], [0]
+        Gamma_UD = s.calc_Gamma_U_D(U, D)
+        
+        alleles = [0, 1, 2]
+        allele_pairs = list(combinations(alleles, 2))
+        
+        Gammas = []
+        for D_alleles in allele_pairs:
+            D_alleles = [D_alleles]
+            Gamma_UD_alleles = s.calc_Gamma_U_D(
+                U, D, D_alleles=D_alleles
+            )
+            Gammas.append(Gamma_UD_alleles)
+        Gamma_UD_alleles = np.mean(Gammas)
+        
+        assert np.allclose(Gamma_UD_alleles, Gamma_UD)
+
+    def test_calc_gamma_U_D_arbitrary(self):
+        f = np.array([1, 0, 0, -2])
+        self.summarizer.set_f(f)
+        U, D = [1], [0]
+
+        gamma_UD = self.summarizer.calc_gamma_U_D(U, D)
+        asec_U = self.summarizer.calc_U_avg_squared_epistatic_coeff(U)
+        asec_UD = self.summarizer.calc_U_avg_squared_epistatic_coeff(U + D)
+        assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
+
+    def test_calc_gamma_U_D_order(self):
+        f = np.array([1, 0, -5, -4])
+        self.summarizer.set_f(f)
+
+        gamma_1_to_2 = self.summarizer.calc_gamma_U_D([1], [0])
+        assert np.allclose(gamma_1_to_2, -1.0)
+
+        gamma_2_to_1 = self.summarizer.calc_gamma_U_D([0], [1])
+        assert np.allclose(gamma_2_to_1, 0.92307692)
+
+    def test_calc_gamma_U_D_random(self):
+        f = np.random.normal(size=4)
+        self.summarizer.set_f(f)
+
+        U, D = [1], [0]
+        gamma_UD = self.summarizer.calc_gamma_U_D(U, D)
+        asec_U = self.summarizer.calc_U_avg_squared_epistatic_coeff(U)
+        asec_UD = self.summarizer.calc_U_avg_squared_epistatic_coeff(U + D)
+        assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
+
+    def test_calc_gamma_i_to_j_alleles_additive(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, -1, 1, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        gamma_A1B_A2B = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 1)], D_alleles=[(0, 1)]
+        )
+        assert np.allclose(gamma_A1B_A2B, 1)
+
+        gamma_A1B_A2C = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 2)], D_alleles=[(0, 1)]
+        )
+        assert np.allclose(gamma_A1B_A2C, 1)
+
+    def test_calc_gamma_i_to_j_alleles_epistatic(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, 1, -1, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        gamma_A1C_A2C = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 2)], D_alleles=[(0, 2)]
+        )
+        assert np.allclose(gamma_A1C_A2C, -1.0)
+
+        gamma_A1C_A2B = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 1)], D_alleles=[(0, 2)]
+        )
+        assert np.allclose(gamma_A1C_A2B, -1.0)
+    
+    def test_calc_gamma_i_to_j_alleles(self):
+        f1 = np.array([-1, 1, 0.0, -1, 1, 0.0, 1, -1, 0.0])
+        f2 = np.random.normal(size=9)
+        
+        for f in [f1, f2]:
+            s = GPmapSummarizer(3, 2, f=f)
+            U = [1]
+            U_alleles = [(0, 2)]
+            D = [0]
+            D_alleles = [(0, 2)]
+            
+            v1 = f[2] - f[0] # 02 - 00 - Mutation A2C in background A
+            v2 = f[8] - f[6] # 22 - 20 - Mutation A2C in background C
+            
+            exp_gamma = v1 * v2 / (np.sqrt(v1 ** 2) * np.sqrt(v2 ** 2))
+            gamma = s.calc_gamma_U_D(
+                U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
+            )
+            assert np.allclose(gamma, exp_gamma)
+    
+    def test_calc_cov_i_to_j_alleles(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, 1, -1, 0.0])
+        f = np.array([0, 0, 0, 0, 0, 0, 0, 0, 1.])
+        s = GPmapSummarizer(3, 2, f=f)
+        U = [1]
+        U_alleles = [(0, 2)]
+        D = [0]
+        D_alleles = [(0, 2)]
+        
+        v1 = f[2] - f[0] # 02 - 00 - Mutation A2C in background A
+        v2 = f[8] - f[6] # 22 - 20 - Mutation A2C in background C
+        mean = np.mean([v1, v2])
+        v1 = v1 - mean
+        v2 = v2 - mean
+        
+        cov = s.calc_covariance_U_D(
+            U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
+        )
+        assert np.allclose(cov, 0.0)
+    
+    def test_calc_corr_i_to_j_alleles(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, 1, -1, 0.0])
+        f = np.array([0, 0, 0, 0, 0, 0, 0, 0, 1.])
+        s = GPmapSummarizer(3, 2, f=f)
+        U = [1]
+        U_alleles = [(0, 2)]
+        D = [0]
+        D_alleles = [(0, 2)]
+        
+        v1 = f[2] - f[0] # 02 - 00 - Mutation A2C in background A
+        v2 = f[8] - f[6] # 22 - 20 - Mutation A2C in background C
+        mean = np.mean([v1, v2])
+        v1 = v1 - mean
+        v2 = v2 - mean
+        
+        corr = s.calc_correlation_U_D(
+            U=U, D=D, U_alleles=U_alleles, D_alleles=D_alleles
+        )
+        assert np.isnan(corr)
+
+    def test_calc_gamma_i_to_j_alleles_upper_bound(self):
+        f = np.array([-1, 1, 0.0,
+                      -1, 1, 0.0,
+                      -1, 0, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        gamma_A1C_A2C = s.calc_gamma_U_D(
+            U=[1], D=[0], U_alleles=[(0, 1)], D_alleles=[(0, 1)]
+        )
+        assert np.allclose(gamma_A1C_A2C, 1)
+
+    def test_calc_gamma_AiBi_to_AjBj(self):
+        f = np.array([-1, 1, 0.0, -1, 1, 0.0, 1, -1, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        gamma = s.calc_gamma_AiBi_to_AjBj()
+        gamma.replace([np.inf, -np.inf], np.nan, inplace=True)
+        gamma.dropna(inplace=True)
+        
+        assert np.all(gamma['gamma'].between(-1, 1))
+        assert np.all(gamma['correlation'].between(-1, 1))
+
+    def test_calc_Gamma_i_to_j_alleles_random(self):
+        f = np.random.normal(size=4**8)
+        s = GPmapSummarizer(4, 8, f=f)
+        U, D = [1], [0]
+
+        Gamma_UD_1 = s.calc_Gamma_U_D(U, D)
+        Gamma_UD_2 = []
+        for c1, c2 in combinations(range(4), 2):
+            Gamma_UD_2.append(s.calc_Gamma_U_D(U, D, U_alleles=[(c1, c2)]))
+        Gamma_UD_2 = np.mean(Gamma_UD_2)
+        assert np.allclose(Gamma_UD_1, Gamma_UD_2)
+
+        Gamma_UD_3 = []
+        for c1, c2 in combinations(range(4), 2):
+            Gamma_UD_3.append(s.calc_Gamma_U_D(U, D, D_alleles=[(c1, c2)]))
+        Gamma_UD_3 = np.mean(Gamma_UD_3)
+        assert np.allclose(Gamma_UD_1, Gamma_UD_3)
+        
+    def test_calc_gamma_AiBi_to_AjBj_random(self):
+        f = np.random.normal(size=4**6)
+        s = GPmapSummarizer(4, 6, f=f)
+        gamma = s.calc_gamma_AiBi_to_AjBj()
+        
+        assert np.all(gamma['gamma'].between(-1, 1))
+        assert np.all(gamma['correlation'].between(-1, 1))
+
+    def test_calc_Gamma_U_D_alleles_random(self):
+        alpha = 5
+        f = np.random.normal(size=alpha**8)
+        s = GPmapSummarizer(alpha, 8, f=f)
+        U, D = [0, 1], [2, 3]
+
+        Gamma_UD_1 = s.calc_Gamma_U_D(U, D)
+        Gamma_UD_2 = []
+        pairs = list(combinations(range(alpha), 2))
+        for U_alleles in product(pairs, repeat=2):
+            Gamma_UD_2.append(s.calc_Gamma_U_D(U, D, U_alleles=U_alleles))
+        Gamma_UD_2 = np.mean(Gamma_UD_2)
+        assert np.allclose(Gamma_UD_1, Gamma_UD_2)
+
+        Gamma_UD_3 = []
+        ordered_pairs = pairs + [(b, a) for a, b in pairs]
+        for D_alleles in product(pairs, ordered_pairs):
+            Gamma_UD_3.append(s.calc_Gamma_U_D(U, D, D_alleles=D_alleles))
+
+        Gamma_UD_3 = np.mean(Gamma_UD_3)
+        assert np.allclose(Gamma_UD_1, Gamma_UD_3)
+
+    def test_calc_gamma_U_D_random_epistatic_coeffs(self):
+        f = np.random.normal(size=8)
+        self.summarizer = GPmapSummarizer(2, 3, f=f)
+
+        U, D = [1, 2], [0]
+        gamma_UD = self.summarizer.calc_gamma_U_D(U, D)
+        asec_U = self.summarizer.calc_U_avg_squared_epistatic_coeff(U)
+        asec_UD = self.summarizer.calc_U_avg_squared_epistatic_coeff(U + D)
+        assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
+
+    def test_calc_gamma_i_to_j_random(self):
+        alpha, ell = 4, 6
+        f = np.random.normal(size=alpha**ell)
+        s = GPmapSummarizer(alpha, ell, f=f)
+
+        gamma_i_to_j = s.calc_gamma_i_to_j()
+        assert gamma_i_to_j.shape == (30, 4)
+        assert np.all(gamma_i_to_j['gamma'].between(-1, 1))
+        assert np.all(gamma_i_to_j['correlation'].between(-1, 1))
+
+    def test_calc_gamma_ij_D_random(self):
+        alpha, ell = 4, 6
+        f = np.random.normal(size=alpha**ell)
+        s = GPmapSummarizer(alpha, ell, f=f)
+        D = [0]
+
+        gamma_ij_D = s.calc_gamma_ij_D(D)
+        assert gamma_ij_D.shape == (10, 4)
+        assert np.all(gamma_ij_D['gamma'].between(-1, 1))
+        assert np.all(gamma_ij_D['correlation'].between(-1, 1))
+
+    def test_calc_gamma_AiBiAjBj_D_random(self):
+        alpha, ell = 4, 6
+        f = np.random.normal(size=alpha**ell)
+        s = GPmapSummarizer(alpha, ell, f=f)
+
+        gamma_AiBiAjBj_D = s.calc_gamma_AiBiAjBj_D(D=[0], D_alleles=[(0, 1)])
+        assert gamma_AiBiAjBj_D.shape == (360, 8)
+        assert np.all(gamma_AiBiAjBj_D['gamma'].between(-1, 1))
+        assert np.all(gamma_AiBiAjBj_D['correlation'].between(-1, 1))
+
+    def test_calc_U_avg_squared_mean_epistatic_coeff(self):
+        f = np.array([-1.5, -0.5, 0.0, -1.5, -0.5, 0.0, -1.5, -0.5, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+
+        U = [0]
+        asmec01 = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=[(0, 1)]
+        )
+        assert np.allclose(asmec01, 0.0)
+
+        asmec02 = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=[(0, 2)]
+        )
+        assert np.allclose(asmec02, 0.0)
+
+        U = [1]
+        asmec01 = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=[(0, 1)]
+        )
+        assert np.allclose(asmec01, 1.0)
+
+        asmec02 = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=[(0, 2)]
+        )
+        assert np.allclose(asmec02, 1.5**2)
+    
+    def test_calc_U_avg_squared_mean_epistatic_coeff_alleles(self):
+        f = np.random.normal(size=9)
+        f = np.array([-1.5, -0.5, 0.0, -1.5, -0.5, 0.0, -1.5, -0.5, 0.0])
+        s = GPmapSummarizer(3, 2, f=f)
+        U = [1]
+        U_alleles=[(0, 1)]
+
+        # Across all backgrounds
+        mut = [f[1]- f[0], f[4]- f[3], f[7]- f[6]]
+        exp_asmec = np.mean(mut) ** 2
+        asmec = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=U_alleles
+        )
+        assert np.allclose(asmec, exp_asmec)
+        
+        # Across backgrounds with some specific allele pairs
+        D = [0]
+        D_alleles = [(0, 1)]
+        mut = [f[1]- f[0], f[4]- f[3]]
+        exp_asmec = np.mean(mut) ** 2
+        asmec = s.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles=U_alleles, D=D, D_alleles=D_alleles
+        )
+        assert np.allclose(asmec, exp_asmec)
+
+    def test_calc_U_avg_squared_mean_epistatic_coeff_binary_random(self):
+        f = np.random.normal(size=2**10)
+        self.summarizer = GPmapSummarizer(2, 10, f=f)
+
+        U = [1]
+        U_alleles = [(0, 1)]
+        asmec1 = self.summarizer.calc_U_avg_squared_mean_epistatic_coeff(U)
+        asmec2 = self.summarizer.calc_U_avg_squared_mean_epistatic_coeff(
+            U, U_alleles
+        )
+        assert np.allclose(asmec1, asmec2)
 
     def test_summarize_gb1(self):
         rmsec = self.gb1.calc_root_mean_squared_epistatic_coeff(P=2)
@@ -137,6 +529,15 @@ class GPmapSummaryTests(unittest.TestCase):
             V_U_vcs, min_k=3
         )
         assert not np.allclose(pairs_vcs, pairs_vcs_high_order)
+
+        U, D = [2], [3]
+        gamma_UD = self.gb1.calc_gamma_U_D(U=U, D=D)
+        asec_U = self.gb1.calc_U_avg_squared_epistatic_coeff(U)
+        asec_UD = self.gb1.calc_U_avg_squared_epistatic_coeff(U + D)
+        assert np.allclose(gamma_UD, 1 - (asec_UD / (2 * asec_U)))
+
+        gamma_i_to_j = self.gb1.calc_gamma_i_to_j()
+        assert gamma_i_to_j.shape == (12, 4)
 
 
 class GPDataSummaryTests(unittest.TestCase):

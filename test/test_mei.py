@@ -5,6 +5,7 @@ import unittest
 import numpy as np
 from scipy.sparse.linalg import aslinearoperator
 from scipy.stats import pearsonr
+from scipy.linalg import cho_solve
 
 from gpmap.inference import (
     GaussianProcessRegressor,
@@ -21,7 +22,7 @@ class MEITests(unittest.TestCase):
         X = np.array(["AA", "AB", "BA"])
         y = np.array([0, 1, 1.0])
         model.set_data(X, y)
-        f_pred = model.calc_posterior_mean()
+        f_pred = model.calc_f_posterior_mean()
         assert f_pred[-1] == 2.0
         assert model.calc_loss_prior(f_pred) == 0.0
 
@@ -89,45 +90,83 @@ class MEITests(unittest.TestCase):
         m[-3, -3] -= 0.44444444
         assert np.allclose(m, 0)
 
-    def test_minimizer(self):
+    def test_minimizer_full(self):
         X = np.array(["AA", "AB", "BA", "BB"])
         y = np.array([0, 0.9, 1.0, 2.1])
         y_var = np.array([0.1] * 4)
+        K = VarianceComponentKernel(2, 2, lambdas=np.array([10, 1, 0.1]))
+        K_dense = K @ np.eye(4)
+        K_inv = np.linalg.inv(K_dense)
+        
+        # Direct solves
+        Ky = K_dense + np.diag(y_var)
+        mu0 = K_dense @ np.linalg.solve(Ky, y)
 
         # With standard GP formulation
-        kernel = VarianceComponentKernel(2, 2, lambdas=np.array([10, 1, 0.1]))
-        model1 = GaussianProcessRegressor(kernel)
+        model1 = GaussianProcessRegressor(K, cg_rtol=1e-10)
         model1.set_data(X, y, y_var)
         mu1, Sigma1 = model1.calc_posterior()
+        S1 = Sigma1 @ np.eye(4)
 
         # With regularizer formulation
-        K_inv = np.linalg.inv(kernel @ np.eye(4))
         C = aslinearoperator(K_inv)
-        model2 = MinimizerRegressor(seq_length=2, n_alleles=2)
+        model2 = MinimizerRegressor(seq_length=2, n_alleles=2, cg_rtol=1e-10)
         model2.set_data(X, y, y_var)
         model2.C = C
         mu2, Sigma2 = model2.calc_posterior()
-
-        # With incomplete data
-        X = np.array(["AA", "AB", "BA"])
-        y = np.array([0, 0.9, 1.0])
-        y_var = np.array([0.1] * 3)
-
-        model1.set_data(X, y, y_var)
-        mu1, Sigma1 = model1.calc_posterior()
-
-        model2.set_data(X, y, y_var)
-        mu2, Sigma2 = model2.calc_posterior()
-
+        S2 = Sigma2 @ np.eye(4)
+        
+        assert np.allclose(mu0, mu1)
         assert np.allclose(mu1, mu2)
-        assert np.allclose(Sigma1 @ np.eye(4), Sigma2 @ np.eye(4))
-
+        assert np.allclose(S1, S2)
+        
         # Ensure predict methods return same values
         pred1 = model1.predict(calc_variance=True)
         pred2 = model2.predict(calc_variance=True)
         assert np.allclose(pred1, pred2)
 
-        # Run on larger simulated dataset
+    def test_minimizer_partial(self):
+        X = np.array(["AA", "AB", "BA"])
+        y = np.array([0, 0.9, 1.0])
+        y_var = np.array([0.1] * 3)
+        K = VarianceComponentKernel(2, 2, lambdas=np.array([10, 1, 0.1]))
+        K_dense = K @ np.eye(4)
+        K_inv = np.linalg.inv(K_dense)
+        
+        # Direct solve
+        Ky = K_dense[:3, :3] + np.diag(y_var)
+        mu0 = K_dense[:, :3] @ np.linalg.solve(Ky, y)
+        S0 = K_dense - K_dense[:, :3] @ np.linalg.solve(Ky, K_dense[:3, :])
+        
+        # With regression formulation
+        model1 = GaussianProcessRegressor(K, cg_rtol=1e-10)
+        model1.set_data(X, y, y_var)
+        mu1, Sigma1 = model1.calc_posterior()
+        S1 = Sigma1 @ np.eye(4)
+
+        # With regularizer formulation
+        C = aslinearoperator(K_inv)
+        model2 = MinimizerRegressor(seq_length=2, n_alleles=2, cg_rtol=1e-10)
+        model2.set_data(X, y, y_var)
+        model2.C = C
+        model2.set_data(X, y, y_var)
+        mu2, Sigma2 = model2.calc_posterior()
+        S2 = Sigma2 @ np.eye(4)
+
+        assert np.allclose(mu0, mu1)
+        assert np.allclose(mu1, mu2)
+        assert np.allclose(S0, S1)
+        assert np.allclose(S1, S2)
+
+        # Ensure predict methods return same values
+        pred1 = model1.predict(calc_variance=True)
+        pred2 = model2.predict(calc_variance=True)
+        assert np.allclose(pred1, pred2)
+        
+        assert np.all(pred1['f_var'] > 0)
+        assert np.all(pred1.loc[X,'f_var'] < y_var)
+
+    def test_minimizer_large(self):
         np.random.seed(0)
         n_alleles, seq_length = 4, 5
         lambdas = np.array([1e3, 1e3, 1e2, 1e1, 1e0, 1e-1])
@@ -270,6 +309,37 @@ class MEITests(unittest.TestCase):
         model = MinimumEpistasisInterpolator(
             seq_length=5, alphabet_type="dna", a=100
         )
+        model.set_data(X, y, y_var)
+        pred = model.predict(X_test, calc_variance=True)
+        r = pearsonr(pred["f"], f_test)[0]
+        p = np.mean(
+            (pred["ci_95_lower"] < f_test) & (f_test < pred["ci_95_upper"])
+        )
+        assert r > 0.5
+        assert p > 0.9
+    
+    def test_predict_missing_alleles(self):
+        np.random.seed(0)
+        model = MinimumEpistasisInterpolator(
+            seq_length=5, alphabet_type="dna", a=100
+        )
+        f, X, y, y_var = model.simulate(y_var=0.1, p_missing=0.1)
+        idx = np.array([x[0] != 'A' for x in X])
+        X, y, y_var = X[idx], y[idx], y_var[idx]
+        
+        idx = model.genotype_idxs.loc[X]
+        X_test = np.delete(model.genotypes, idx)
+        f_test = np.delete(f, idx)
+        idx = np.array([x[0] != 'A' for x in X_test])
+        X_test, f_test = X_test[idx], f_test[idx]
+
+        # Interpolation solution
+        model.set_data(X, y)
+        pred = model.predict(X_test)
+        r = pearsonr(pred["f"], f_test)[0]
+        assert r > 0.5
+        
+        # Regression solution with variances
         model.set_data(X, y, y_var)
         pred = model.predict(X_test, calc_variance=True)
         r = pearsonr(pred["f"], f_test)[0]

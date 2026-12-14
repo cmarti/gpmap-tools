@@ -1,4 +1,3 @@
-#!/usr/bin/env python
 from itertools import combinations, product
 
 import numpy as np
@@ -19,8 +18,8 @@ except ImportError:
     from scipy.sparse.linalg._interface import _CustomLinearOperator
 
 from gpmap.matrix import is_lower_triangular, kron, tensordot
-from gpmap.utils import check_error
 from gpmap.transform import ConnectednessToVUTransform
+from gpmap.utils import check_error
 
 
 class ExtendedLinearOperator(_CustomLinearOperator):
@@ -101,8 +100,8 @@ class InverseOperator(ExtendedLinearOperator):
         linop,
         method="cg",
         atol=1e-5,
-        rtol=1e-5,
-        maxiter=10000,
+        rtol=1e-6,
+        maxiter=1000,
         preconditioner_size=0,
         **kwargs,
     ):
@@ -115,7 +114,7 @@ class InverseOperator(ExtendedLinearOperator):
         self.kwargs = kwargs
 
         if method not in ["minres", "cg", "direct", "exact"]:
-            msg = "Method {} not allowed".format(method)
+            msg = f"Method {method} not allowed"
             raise ValueError(msg)
         if method == "exact":
             if not hasattr(self.linop, "inv"):
@@ -144,7 +143,7 @@ class InverseOperator(ExtendedLinearOperator):
 
         elif self.method == "cg":
 
-            class cb(object):
+            class cb:
                 def __init__(self):
                     self.niter = 0
 
@@ -226,7 +225,7 @@ class DiagonalOperator(SymmetricOperator):
         return np.sum(np.log(self.diag))
 
     def det(self):
-        return np.product(self.diag)
+        return np.prod(self.diag)
 
     def inv(self):
         return DiagonalOperator(1.0 / self.diag)
@@ -234,6 +233,9 @@ class DiagonalOperator(SymmetricOperator):
 
 class IdentityOperator(DiagonalOperator):
     def __init__(self, n):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
         self.shape = (n, n)
         self._init_dtype()
 
@@ -249,6 +251,9 @@ class IdentityOperator(DiagonalOperator):
 
 class PconOperator(SymmetricOperator):
     def __init__(self, n):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
         self.shape = (n, n)
         self._init_dtype()
 
@@ -261,6 +266,9 @@ class PconOperator(SymmetricOperator):
 
 class PonesOperator(SymmetricOperator):
     def __init__(self, n):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
         self.shape = (n, n)
         self._init_dtype()
 
@@ -273,6 +281,9 @@ class PonesOperator(SymmetricOperator):
 
 class PaddOperator(SymmetricOperator):
     def __init__(self, n):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
         self.shape = (n, n)
         self._init_dtype()
 
@@ -301,6 +312,9 @@ class PconPaddWeightedSumOperator(SymmetricOperator):
 
 class SiteLaplacianOperator(SymmetricOperator):
     def __init__(self, n):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
         self.n = n
         self.shape = (n, n)
         self._init_dtype()
@@ -310,6 +324,47 @@ class SiteLaplacianOperator(SymmetricOperator):
 
     def _matmat(self, B):
         return self.n * B - np.tile(np.sum(B, axis=0), (B.shape[0], 1))
+
+
+class SiteAlleleLaplacianOperator(SymmetricOperator):
+    def __init__(self, n, alleles):
+        if not isinstance(n, int) or n <= 0:
+            raise ValueError("n must be a positive integer")
+
+        for c in alleles:
+            if not isinstance(c, int):
+                raise TypeError("c must be an integer")
+            if c < 0 or c >= n:
+                raise ValueError("c must be between 0 and n-1")
+
+        self.alpha = n
+        self.shape = (n, n)
+        self.alleles = alleles
+        
+        self._init_dtype()
+        self.m = np.zeros((self.alpha, self.alpha))
+        n = len(alleles)
+        for allele in self.alleles:
+            self.m[allele, allele] = 1 * n
+        v = np.zeros((self.alpha, 1))
+        v[alleles, :] = 1
+        self.m -= v @ v.T
+
+    def _matvec(self, v):
+        return self.m @ v
+        # u = np.zeros_like(v)
+        # d = v[self.c1] - v[self.c2]
+        # u[self.c1] = d
+        # u[self.c2] = -d
+        # return u
+
+    def _matmat(self, v):
+        return self.m @ v
+        # u = np.zeros_like(v)
+        # d = v[self.c1] - v[self.c2]
+        # u[self.c1] = d
+        # u[self.c2] = -d
+        # return u
 
 
 class StackedOperator(ExtendedLinearOperator):
@@ -322,13 +377,13 @@ class StackedOperator(ExtendedLinearOperator):
 
         if axis == 0:
             ncol = np.unique(ncols)
-            msg = "Missmatch in number of columns: {}".format(ncols)
+            msg = f"Missmatch in number of columns: {ncols}"
             check_error(ncol.shape[0] == 1, msg=msg)
             self.shape = (np.sum(nrows), ncol[0])
 
         elif axis == 1:
             nrow = np.unique(nrows)
-            msg = "Missmatch in number of rows: {}".format(nrows)
+            msg = f"Missmatch in number of rows: {nrows}"
             check_error(nrow.shape[0] == 1, msg=msg)
             self.shape = (nrow[0], np.sum(ncols))
         else:
@@ -433,6 +488,7 @@ class ExpandIdxOperator(ExtendedLinearOperator):
         self.n = n
         self.idx = idx
         self.shape = (n, self.idx.shape[0])
+        self._init_dtype()
 
     def _matvec(self, v):
         u = np.zeros(self.n)
@@ -602,7 +658,7 @@ class LaplacianOperator(ConstantDiagSeqOperator):
     def __init__(self, n_alleles, seq_length):
         super().__init__(n_alleles=n_alleles, seq_length=seq_length)
         self.d = (self.alpha - 1) * self.seq_length
-        self.lambdas = np.arange(self.seq_length + 1) * self.alpha
+        self.lambdas = np.arange(self.seq_length + 1, dtype=float) * self.alpha
         self.lambdas_multiplicity = [
             comb(self.seq_length, k) * (self.alpha - 1) ** k
             for k in range(self.lp1)
@@ -694,20 +750,102 @@ class DeltaPOperator(DeltaOperator):
 
 
 class DeltaUOperator(SeqOperator, KronOperator):
+    """
+    Linear operator that computes the Delta operator for a given set of sites U and a set of sites D with fixed alleles. The operator is defined as the Kronecker product of site Laplacian operators for the sites in U and identity operators for the sites not in U or D, and diagonal operators for the sites in D with fixed alleles.
+
+    Parameters
+    ----------
+    n_alleles : int
+        The number of alleles at each site.
+    seq_length : int
+         The length of the sequence.
+    U : list of int
+        The indices of the sites in U.
+    D : list of int, optional
+        The indices of the sites in D.
+    D_alleles : list of list of int, optional
+        The alleles for the sites in D.
+    """
+
     symmetric = True
 
-    def __init__(self, n_alleles, seq_length, U):
+    def __init__(self, n_alleles, seq_length, U, U_alleles=None, D=None, D_alleles=None):
         self.U = U
         self.P = len(U)
+        
+        # Set up U_alleles
+        if U_alleles is None:
+            U_alleles = [list(range(n_alleles)) for _ in range(len(U))]
+        else:
+            check_error(
+                len(U) == len(U_alleles),
+                msg="U and U_alleles must have the same length",
+            )
+            for alleles in U_alleles:
+                check_error(
+                    all(0 <= allele < n_alleles for allele in alleles),
+                    msg="Allele indices must be between 0 and n_alleles - 1",
+                )
+        self.U_alleles = U_alleles
+
+        # Set up D
+        if D is None:
+            D = []
+            D_alleles = []
+        else:
+            if set(U).intersection(set(D)):
+                msg = "U and D must be disjoint sets"
+                raise ValueError(msg)
+            
+            if D_alleles is None:
+                D_alleles = [list(range(n_alleles)) for _ in range(len(D))]
+            else:
+                check_error(
+                    len(D) == len(D_alleles),
+                    msg="D and D_alleles must have the same length",
+                )
+                for alleles in D_alleles:
+                    check_error(
+                        all(0 <= allele < n_alleles for allele in alleles),
+                        msg="Allele indices must be between 0 and n_alleles - 1",
+                    )
+
+        self.D = D
+        self.D_alleles = D_alleles
+        if D_alleles:
+            self.D_n_bc = np.prod([len(alleles) for alleles in D_alleles])
+        else:
+            self.D_n_bc = 1.0
+        self.n_D = len(D)
+
         SeqOperator.__init__(self, n_alleles=n_alleles, seq_length=seq_length)
         KronOperator.__init__(self, self.get_matrices())
-        self.n_U_faces = comb(self.alpha, 2) ** self.P * self.alpha ** (self.seq_length - self.P)
-        self.L = SiteLaplacianOperator(self.alpha)
+
+        self.n_backgrounds = (
+            self.alpha ** (self.seq_length - self.P - self.n_D) * self.D_n_bc
+        )
+        self.n_mut_combs = np.prod([comb(len(a), 2) for a in self.U_alleles])
+        self.n_U_faces = self.n_mut_combs * self.n_backgrounds
 
     def get_matrices(self):
         C0 = IdentityOperator(self.alpha)
-        C1 = SiteLaplacianOperator(self.alpha)
-        return [C1 if i in self.U else C0 for i in range(self.seq_length)]
+        matrices = []
+        for i in range(self.seq_length):
+            if i in self.U:
+                U_site_idx = self.U.index(i)
+                alleles = self.U_alleles[U_site_idx]
+                C1 = SiteAlleleLaplacianOperator(self.alpha, alleles)
+                matrices.append(C1)
+            elif i in self.D:
+                D_site_idx = self.D.index(i)
+                allele_idxs = self.D_alleles[D_site_idx]
+                v = np.zeros(self.alpha)
+                v[allele_idxs] = 1
+                C2 = DiagonalOperator(v)
+                matrices.append(C2)
+            else:
+                matrices.append(C0)
+        return matrices
 
 
 class DeltaUWeighedSumOperator(DeltaOperator, SymmetricOperator):
@@ -760,7 +898,7 @@ class KrawtchoukOperator(SeqOperator, PolynomialOperator):
         return self.V
 
     def calc_eig_vandermonde_matrix_inverse(self, numeric=False):
-        """
+        r"""
         Calculates the coefficients of the polynomial in L that represent
         projection matrices into each of the kth eigenspaces.
 
@@ -843,7 +981,7 @@ class ProjectionOperator(ConstantDiagSeqOperator, KrawtchoukOperator):
 
         if lambdas is None:
             lambdas = np.zeros(self.lp1)
-            lambdas[k] = 1
+            lambdas[k] = 1.0
 
         return lambdas
 
@@ -964,6 +1102,231 @@ class CovarianceSitesOperator(SeqOperator, KronOperator):
         return [C1 if i in self.sites else C0 for i in range(self.seq_length)]
 
 
+class DeltaUDOperator(SeqOperator, KronOperator):
+    def __init__(
+        self,
+        n_alleles,
+        seq_length,
+        U,
+        D,
+        U_alleles=None,
+        D_alleles=None,
+    ):
+        self.U = U
+        self.D = D
+        self.k, self.d = len(U), len(D)
+        sites = list(range(seq_length))
+
+        if len(set(U).intersection(set(D))) > 0:
+            msg = "U and D must be disjoint sets"
+            raise ValueError(msg)
+
+        if (
+            len(set(sites).intersection(set(D))) > seq_length
+            or self.d > seq_length
+        ):
+            msg = "D must be a subset of the sites"
+            raise ValueError(msg)
+
+        if (
+            len(set(sites).intersection(set(U))) > seq_length
+            or self.k > seq_length
+        ):
+            msg = "U must be a subset of the sites"
+            raise ValueError(msg)
+
+        if U_alleles is not None:
+            if len(U_alleles) != self.k:
+                msg = "U_alleles must have the same length as U"
+                raise ValueError(msg)
+            if any(len(a) != 2 for a in U_alleles):
+                msg = "Each element of U_alleles must have length 2"
+                raise ValueError(msg)
+
+        if D_alleles is not None:
+            if len(D_alleles) != self.d:
+                msg = "D_alleles must have the same length as D"
+                raise ValueError(msg)
+            if any(len(a) != 2 for a in D_alleles):
+                msg = "Each element of D_alleles must have length 2"
+                raise ValueError(msg)
+
+        SeqOperator.__init__(self, n_alleles, seq_length)
+
+        self.U_alleles = U_alleles
+        self.D_alleles = D_alleles
+
+        self.n_backgrounds = self.alpha ** (self.seq_length - self.k - self.d)
+        self.n_epistatic_coeffs = (
+            comb(self.alpha, 2) ** self.k if self.U_alleles is None else 1.0
+        )
+        if self.D_alleles is None:
+            self.n_D = (self.alpha * (self.alpha - 1)) ** self.d
+        else:
+            self.n_D = 1.
+            
+        self.n_coeffs = self.n_backgrounds * self.n_epistatic_coeffs * self.n_D
+
+        KronOperator.__init__(self, self.get_matrices())
+
+    def get_matrices(self):
+        matrices = []
+        for site in range(self.seq_length):
+            if site in self.U:
+                if self.U_alleles is None:
+                    m = self.alpha * PaddOperator(self.alpha)
+                else:
+                    site_idx = self.U.index(site)
+                    a1, a2 = self.U_alleles[site_idx]
+                    m = np.zeros((self.alpha, self.alpha))
+                    m[a1, a1] = 1.0
+                    m[a2, a2] = 1.0
+                    m[a1, a2] = -1.0
+                    m[a2, a1] = -1.0
+
+            elif site in self.D:
+                if self.D_alleles is None or not self.D_alleles:
+                    m = PonesOperator(self.alpha) - IdentityOperator(
+                        self.alpha
+                    )
+                else:
+                    site_idx = self.D.index(site)
+                    a1, a2 = self.D_alleles[site_idx]
+                    m = np.zeros((self.alpha, self.alpha))
+                    m[a1, a2] = 1.0
+
+            else:
+                m = IdentityOperator(self.alpha)
+            matrices.append(m)
+        return matrices
+
+
+class BackgroundAverageEpistaticCoeffOperator(KronOperator):
+    def __init__(
+        self, n_alleles, seq_length, U, U_alleles, D=None, D_alleles=None
+    ):
+        self.U = U
+        self.no_U = tuple([i for i in range(seq_length) if i not in self.U])
+        self.P = len(U)
+        self.U_alleles = U_alleles
+
+        if len(U_alleles) != self.P:
+            msg = "U_alleles must have the same length as U"
+            raise ValueError(msg)
+        for alleles in U_alleles:
+            if len(alleles) != 2:
+                msg = "Each element of U_alleles must have length 2"
+                raise ValueError(msg)
+
+        if (D is None) != (D_alleles is None):
+            msg = "D and D_alleles must be provided together or not at all"
+            raise ValueError(msg)
+        if D is None:
+            self.D = []
+            self.D_alleles = []
+            self.n_D_bc = 1.0
+        else:
+            D, D_alleles = list(D), list(D_alleles)
+            if len(D_alleles) != len(D):
+                msg = "D_alleles must have the same length as D"
+                raise ValueError(msg)
+            if len(set(D).intersection(set(U))) > 0:
+                msg = "U and D must be disjoint sets"
+                raise ValueError(msg)
+            
+
+            self.D = D
+            self.D_alleles = D_alleles
+            self.n_D_bc = np.prod([len(alleles) for alleles in self.D_alleles])
+
+        self.alpha = n_alleles
+        self.seq_length = seq_length
+        KronOperator.__init__(self, self.get_matrices())
+
+    def get_matrices(self):
+        matrices = []
+        for site in range(self.seq_length):
+            if site in self.U:
+                idx = self.U.index(site)
+                c1, c2 = self.U_alleles[idx]
+                m = np.zeros((1, self.alpha))
+                m[0, c1] = -1.0
+                m[0, c2] = 1.0
+            elif site in self.D:
+                idx = self.D.index(site)
+                alleles = self.D_alleles[idx]
+                m = np.zeros((1, self.alpha))
+                m[0, alleles] = 1.0 / len(alleles)
+            else:
+                m = np.ones((1, self.alpha)) / self.alpha
+            matrices.append(m)
+        return matrices
+
+
+class VUMutationOperator(KronOperator):
+    def __init__(
+        self, n_alleles, seq_length, U, U_alleles=None, D=None, D_alleles=None
+    ):
+        self.U = U
+        self.no_U = tuple([i for i in range(seq_length) if i not in self.U])
+        self.P = len(U)
+        
+        if U_alleles is None:
+            U_alleles = [list(range(n_alleles)) for _ in range(self.P)]
+        self.U_alleles = U_alleles
+
+        if len(U_alleles) != self.P:
+            msg = "U_alleles must have the same length as U"
+            raise ValueError(msg)
+
+        if (D is None) != (D_alleles is None):
+            msg = "D and D_alleles must be provided together or not at all"
+            raise ValueError(msg)
+        
+        if D is None:
+            self.D = []
+            self.D_alleles = []
+            self.n_D_bc = 1.0
+        else:
+            D, D_alleles = list(D), list(D_alleles)
+            if len(D_alleles) != len(D):
+                msg = "D_alleles must have the same length as D"
+                raise ValueError(msg)
+            if len(set(D).intersection(set(U))) > 0:
+                msg = "U and D must be disjoint sets"
+                raise ValueError(msg)
+
+            self.D = D
+            self.D_alleles = D_alleles
+            self.n_D_bc = np.prod([len(alleles) for alleles in self.D_alleles])
+        d = len(self.D)
+
+        self.alpha = n_alleles
+        self.seq_length = seq_length
+        KronOperator.__init__(self, self.get_matrices())
+        self.n_backgrounds = self.alpha ** (seq_length - self.P - d) * self.n_D_bc
+        self.n_coeffs_per_bc = np.prod([comb(len(a), 2) for a in self.U_alleles])
+        self.n_coeffs = self.n_backgrounds * self.n_coeffs_per_bc
+
+    def get_matrices(self):
+        matrices = []
+        for site in range(self.seq_length):
+            if site in self.U:
+                idx = self.U.index(site)
+                alleles = self.U_alleles[idx]
+                m = SiteAlleleLaplacianOperator(self.alpha, alleles)
+            elif site in self.D:
+                idx = self.D.index(site)
+                alleles = self.D_alleles[idx]
+                v = np.zeros((self.alpha, 1))
+                v[alleles, 0] = 1.0 
+                m = v @ v.T / len(alleles)
+            else:
+                m = PconOperator(self.alpha)
+            matrices.append(m)
+        return matrices
+
+
 class VUOperator(ConstantDiagSeqOperator, KronOperator):
     def __init__(self, n_alleles, seq_length, j):
         self.j = j
@@ -1008,7 +1371,7 @@ class VUProjectionOperator(VUOperator):
             A = KronOperator([self.W1] * self.k)
             sqnorm = self.repeats * np.sum((A @ u.flatten()) ** 2)
         return sqnorm
-    
+
     def _matvec(self, v):
         t = self.contract_v(v)
         u = np.zeros_like(t)
@@ -1023,6 +1386,10 @@ class VUProjectionWeightedSumOperator(SeqOperator, SymmetricOperator):
     def __init__(self, n_alleles, seq_length, lambdas=None):
         super().__init__(n_alleles=n_alleles, seq_length=seq_length)
         self.n_V_U = 2**seq_length
+        self.Us = np.array(
+            list(product([False, True], repeat=self.seq_length))
+        )
+        self.m_U = self.Us.sum(axis=1)
         self.set_lambdas(lambdas)
         self.W0 = PconOperator(self.alpha)
         self.W1 = PaddOperator(self.alpha)
@@ -1089,8 +1456,7 @@ class VUProjectionWeightedSumOperator(SeqOperator, SymmetricOperator):
         v = v.reshape(self.v_shape)
         sites = list(range(self.seq_length))
         u = np.zeros_like(v)
-        Us = product([False, True], repeat=self.seq_length)
-        for U, lambda_U in zip(Us, self.lambdas):
+        for U, lambda_U in zip(self.Us, self.lambdas):
             v_U = self.calc_V_U_product(v, sites, U)
             u += lambda_U * v_U
         return u.transpose().flatten()
@@ -1255,7 +1621,7 @@ class KernelOperator(SubMatrixOperator):
             return self.n * self.P.d
 
 
-class Kernel(object):
+class Kernel:
     def compute(self, x1=None, x2=None, D=None):
         K = KernelOperator(self, x1, x2)
         if D is not None:
@@ -1289,7 +1655,7 @@ class ConnectednessKernel(ConnectednessProjectionOperator, Kernel):
         return np.log(self.get_mu())
 
 
-class MultivariateGaussian(object):
+class MultivariateGaussian:
     def __init__(self, mu, Sigma):
         msg = "The size of the mean should match the covariance matrix"
         check_error(mu.shape[0] == Sigma.shape[0], msg=msg)
