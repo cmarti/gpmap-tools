@@ -1,3 +1,4 @@
+from copy import copy
 from itertools import combinations, product
 
 import numpy as np
@@ -340,7 +341,7 @@ class SiteAlleleLaplacianOperator(SymmetricOperator):
         self.alpha = n
         self.shape = (n, n)
         self.alleles = alleles
-        
+
         self._init_dtype()
         self.m = np.zeros((self.alpha, self.alpha))
         n = len(alleles)
@@ -590,6 +591,119 @@ class KronTriangularInverseOperator(KronOperator):
         KronOperator.__init__(self, matrices)
 
 
+class KhatriRaoProductOperator(KronOperator):
+    """Khatri-Rao product operator as a linear operator.
+
+    The Khatri-Rao product is the column-wise Kronecker product of the input matrices.
+    This operator allows efficient matrix-vector multiplication without forming the full dense matrix.
+
+    Parameters
+    ----------
+    matrices : list of ndarray
+        List of 2D arrays to form the Khatri-Rao product.
+    batch_size : int, optional
+        Number of columns to process at a time for efficient computation, by default 32.
+    """
+
+    def __init__(self, matrices, batch_size=32):
+        self.matrices = [np.asarray(m) for m in matrices]
+        self.n_matrices = len(self.matrices)
+        check_error(self.n_matrices > 0, "Provide at least one matrix")
+        check_error(
+            all(m.ndim == 2 and min(m.shape) > 0 for m in self.matrices),
+            "Expected nonempty two-dimensional matrices",
+        )
+        n = self.matrices[0].shape[1]
+        check_error(
+            all(m.shape[1] == n for m in self.matrices),
+            "All matrices must have the same number of columns",
+        )
+        check_error(
+            isinstance(batch_size, (int, np.integer))
+            and not isinstance(batch_size, bool)
+            and batch_size > 0,
+            "batch_size must be a positive integer",
+        )
+        self.batch_size = int(batch_size)
+        self.v_shape = [m.shape[0] for m in self.matrices]
+        self.shape = (np.prod(self.v_shape), n)
+        self.dtype = np.result_type(*(m.dtype for m in self.matrices))
+        self._transposed = False
+
+    def _batches(self):
+        n = self.matrices[0].shape[1]
+        for i in range(0, n, self.batch_size):
+            yield slice(i, i + self.batch_size)
+
+    def _matvec(self, v):
+        v = np.asarray(v).reshape(-1)
+        if self._transposed:
+            return self._transpose_matvec(v)
+
+        first = self.matrices[0]
+        out = np.zeros(
+            (first.shape[0], np.prod(self.v_shape[1:])),
+            dtype=np.result_type(self.dtype, v.dtype),
+        )
+        for cols in self._batches():
+            # Expand one site at a time, then sum over the common columns.
+            t = v[cols, None].astype(out.dtype, copy=False)
+            for m in self.matrices[:0:-1]:
+                t = (m[:, cols].T[:, :, None] * t[:, None, :]).reshape(
+                    len(t), -1
+                )
+            out += first[:, cols] @ t
+            del t
+        return out.ravel()
+
+    def _transpose_matvec(self, v):
+        first = self.matrices[0]
+        x = v.reshape(first.shape[0], -1)
+        out = np.empty(
+            first.shape[1], dtype=np.result_type(self.dtype, v.dtype)
+        )
+        for cols in self._batches():
+            # Keep a separate partial contraction for each background.
+            t = first[:, cols].T.astype(out.dtype, copy=False) @ x
+            for m in self.matrices[1:]:
+                t = np.einsum(
+                    "ij,ijk->ik",
+                    m[:, cols].T,
+                    t.reshape(len(t), m.shape[0], -1),
+                )
+            out[cols] = t.ravel()
+            del t
+        return out
+
+    def _transpose(self):
+        op = copy(self)
+        op.shape = self.shape[::-1]
+        op._transposed = not self._transposed
+        return op
+
+    def _adjoint(self):
+        op = self._transpose()
+        if self.dtype.kind == "c":
+            op.matrices = [m.conj() for m in self.matrices]
+        return op
+
+    def _rmatvec(self, v):
+        # SciPy defines rmatvec as the Hermitian adjoint.
+        return self.T._matvec(v.conj()).conj()
+
+    def _rmatmat(self, B):
+        return self.H._matmat(B)
+
+    def rowsum(self):
+        return self @ np.ones(self.shape[1], dtype=self.dtype)
+
+    def todense(self):
+        x = self.matrices[0].astype(self.dtype, copy=False)
+        for m in self.matrices[1:]:
+            x = (x[:, None, :] * m[None, :, :]).reshape(-1, x.shape[1])
+        return x.T if self._transposed else x
+
+
 class PolynomialOperator(ExtendedLinearOperator):
     def __init__(self, linop, coeffs):
         self.linop = linop
@@ -769,10 +883,12 @@ class DeltaUOperator(SeqOperator, KronOperator):
 
     symmetric = True
 
-    def __init__(self, n_alleles, seq_length, U, U_alleles=None, D=None, D_alleles=None):
+    def __init__(
+        self, n_alleles, seq_length, U, U_alleles=None, D=None, D_alleles=None
+    ):
         self.U = U
         self.P = len(U)
-        
+
         # Set up U_alleles
         if U_alleles is None:
             U_alleles = [list(range(n_alleles)) for _ in range(len(U))]
@@ -796,7 +912,7 @@ class DeltaUOperator(SeqOperator, KronOperator):
             if set(U).intersection(set(D)):
                 msg = "U and D must be disjoint sets"
                 raise ValueError(msg)
-            
+
             if D_alleles is None:
                 D_alleles = [list(range(n_alleles)) for _ in range(len(D))]
             else:
@@ -1163,8 +1279,8 @@ class DeltaUDOperator(SeqOperator, KronOperator):
         if self.D_alleles is None:
             self.n_D = (self.alpha * (self.alpha - 1)) ** self.d
         else:
-            self.n_D = 1.
-            
+            self.n_D = 1.0
+
         self.n_coeffs = self.n_backgrounds * self.n_epistatic_coeffs * self.n_D
 
         KronOperator.__init__(self, self.get_matrices())
@@ -1186,9 +1302,7 @@ class DeltaUDOperator(SeqOperator, KronOperator):
 
             elif site in self.D:
                 if self.D_alleles is None or not self.D_alleles:
-                    m = PonesOperator(self.alpha) - IdentityOperator(
-                        self.alpha
-                    )
+                    m = PonesOperator(self.alpha) - IdentityOperator(self.alpha)
                 else:
                     site_idx = self.D.index(site)
                     a1, a2 = self.D_alleles[site_idx]
@@ -1233,7 +1347,6 @@ class BackgroundAverageEpistaticCoeffOperator(KronOperator):
             if len(set(D).intersection(set(U))) > 0:
                 msg = "U and D must be disjoint sets"
                 raise ValueError(msg)
-            
 
             self.D = D
             self.D_alleles = D_alleles
@@ -1270,7 +1383,7 @@ class VUMutationOperator(KronOperator):
         self.U = U
         self.no_U = tuple([i for i in range(seq_length) if i not in self.U])
         self.P = len(U)
-        
+
         if U_alleles is None:
             U_alleles = [list(range(n_alleles)) for _ in range(self.P)]
         self.U_alleles = U_alleles
@@ -1282,7 +1395,7 @@ class VUMutationOperator(KronOperator):
         if (D is None) != (D_alleles is None):
             msg = "D and D_alleles must be provided together or not at all"
             raise ValueError(msg)
-        
+
         if D is None:
             self.D = []
             self.D_alleles = []
@@ -1304,8 +1417,12 @@ class VUMutationOperator(KronOperator):
         self.alpha = n_alleles
         self.seq_length = seq_length
         KronOperator.__init__(self, self.get_matrices())
-        self.n_backgrounds = self.alpha ** (seq_length - self.P - d) * self.n_D_bc
-        self.n_coeffs_per_bc = np.prod([comb(len(a), 2) for a in self.U_alleles])
+        self.n_backgrounds = (
+            self.alpha ** (seq_length - self.P - d) * self.n_D_bc
+        )
+        self.n_coeffs_per_bc = np.prod(
+            [comb(len(a), 2) for a in self.U_alleles]
+        )
         self.n_coeffs = self.n_backgrounds * self.n_coeffs_per_bc
 
     def get_matrices(self):
@@ -1319,7 +1436,7 @@ class VUMutationOperator(KronOperator):
                 idx = self.D.index(site)
                 alleles = self.D_alleles[idx]
                 v = np.zeros((self.alpha, 1))
-                v[alleles, 0] = 1.0 
+                v[alleles, 0] = 1.0
                 m = v @ v.T / len(alleles)
             else:
                 m = PconOperator(self.alpha)
@@ -1386,9 +1503,7 @@ class VUProjectionWeightedSumOperator(SeqOperator, SymmetricOperator):
     def __init__(self, n_alleles, seq_length, lambdas=None):
         super().__init__(n_alleles=n_alleles, seq_length=seq_length)
         self.n_V_U = 2**seq_length
-        self.Us = np.array(
-            list(product([False, True], repeat=self.seq_length))
-        )
+        self.Us = np.array(list(product([False, True], repeat=self.seq_length)))
         self.m_U = self.Us.sum(axis=1)
         self.set_lambdas(lambdas)
         self.W0 = PconOperator(self.alpha)
@@ -1440,9 +1555,7 @@ class VUProjectionWeightedSumOperator(SeqOperator, SymmetricOperator):
 
     def _matvec(self, v):
         if self.lambdas is None:
-            msg = (
-                "lambdas must be defined for computing matrix-vector products"
-            )
+            msg = "lambdas must be defined for computing matrix-vector products"
             raise ValueError(msg)
 
         self.cached_matvecs = [None] * self.seq_length

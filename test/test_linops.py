@@ -3,7 +3,7 @@ from itertools import combinations, product
 from time import time
 
 import numpy as np
-from scipy.linalg import solve_triangular
+from scipy.linalg import khatri_rao, solve_triangular
 from scipy.sparse.linalg import aslinearoperator
 from scipy.special import comb
 from scipy.stats import multivariate_normal
@@ -25,6 +25,7 @@ from gpmap.linop import (
     IdentityOperator,
     InverseOperator,
     KernelOperator,
+    KhatriRaoProductOperator,
     KronOperator,
     KronTriangularInverseOperator,
     LaplacianOperator,
@@ -486,6 +487,39 @@ class LinOpsTests(unittest.TestCase):
         x2 = L_inv @ b
         assert np.allclose(x1, x2)
 
+    def test_khatri_rao_product_input(self):
+        # Empty list of matrices
+        with self.assertRaises(ValueError):
+            KhatriRaoProductOperator([])
+
+        # Matrices with different numbers of columns
+        with self.assertRaises(ValueError):
+            KhatriRaoProductOperator([np.ones((2, 3)), np.ones((4, 5))])
+
+        # Invalid batch size
+        with self.assertRaises(ValueError):
+            KhatriRaoProductOperator([np.ones((2, 3))], batch_size=0)
+
+    def test_khatri_rao_product_operator(self):
+        A = np.random.normal(size=(2, 10))
+        B = np.random.normal(size=(3, 10))
+        C = np.random.normal(size=(4, 10))
+
+        K = KhatriRaoProductOperator([A, B, C], batch_size=3)
+        K_dense = khatri_rao(khatri_rao(A, B), C)
+
+        # Check shape and dense representation
+        assert K.shape == (24, 10)
+        assert np.allclose(K.todense(), K_dense)
+
+        # Check matrix-vector product
+        v = np.random.normal(size=10)
+        assert np.allclose(K @ v, K_dense @ v)
+
+        # Check transpose matrix-vector product
+        w = np.random.normal(size=24)
+        assert np.allclose(K.T @ w, K_dense.T @ w)
+
     def test_VU_projection_operator(self):
         a, sl = 2, 2
 
@@ -589,25 +623,28 @@ class LinOpsTests(unittest.TestCase):
         P = VUProjectionOperator(a, sl, [0])
         q2 = quad(P, f)
         assert np.allclose(q1, a * q2)
-    
+
     def test_VU_mut_operator_D_alleles(self):
         a, sl = 2, 2
         f = np.array([-1.5, -0.5, 0.5, 1.5])
 
-        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
-                               D=[0], D_alleles=[[0]])
+        A = VUMutationOperator(
+            a, sl, U=[1], U_alleles=[(0, 1)], D=[0], D_alleles=[[0]]
+        )
         q = quad(A, f)
         assert np.allclose(q, 1)
         assert A.n_coeffs == 1
-        
-        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
-                               D=[0], D_alleles=[[1]])
+
+        A = VUMutationOperator(
+            a, sl, U=[1], U_alleles=[(0, 1)], D=[0], D_alleles=[[1]]
+        )
         q = quad(A, f)
         assert np.allclose(q, 1)
         assert A.n_coeffs == 1
-        
-        A = VUMutationOperator(a, sl, U=[1], U_alleles=[(0, 1)],
-                                       D=[0], D_alleles=[[0, 1]])
+
+        A = VUMutationOperator(
+            a, sl, U=[1], U_alleles=[(0, 1)], D=[0], D_alleles=[[0, 1]]
+        )
         q = quad(A, f)
         assert np.allclose(q, 2)
         assert A.n_coeffs == 2
