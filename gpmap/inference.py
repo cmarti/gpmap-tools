@@ -1,5 +1,5 @@
 from copy import copy
-from itertools import product, combinations
+from itertools import combinations, product
 from time import time
 
 import numpy as np
@@ -278,6 +278,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         lambda_U_lower_than_P=None,
         cg_rtol=1e-5,
         cg_atol=1e-5,
+        diag_preconditioner=False,
         progress=True,
     ):
         self.progress = progress
@@ -302,6 +303,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         self.set_lambda_Us(a_values, lambda_U_lower_than_P)
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
+        self.diag_preconditioner = diag_preconditioner
 
     def get_params(self):
         return np.log(np.append(self.lambda_U_lower_than_P, self.a_values))
@@ -682,6 +684,7 @@ class VCregression(GaussianProcessRegressor):
         max_log_beta=7,
         cg_rtol=1e-5,
         cg_atol=1e-5,
+        diag_preconditioner=False,
         progress=True,
     ):
         self.progress = progress
@@ -704,6 +707,7 @@ class VCregression(GaussianProcessRegressor):
 
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
+        self.diag_preconditioner = diag_preconditioner
         if lambdas is not None:
             self.set_lambdas(lambdas)
 
@@ -717,6 +721,7 @@ class VCregression(GaussianProcessRegressor):
             progress=self.progress,
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
+            diag_preconditioner=self.diag_preconditioner,
         )
         super().empty_cache()
 
@@ -821,8 +826,9 @@ class VCregression(GaussianProcessRegressor):
 
         if self.cv_loss_function == "frobenius_norm":
             self.aligner.set_data(cov, ns)
-            self.aligner.regularizer.set_beta(self.beta)
-            loss = self.aligner.calc_loss(lambdas, return_grad=False)
+            log_lambdas = np.log(lambdas + 1e-10)
+            residuals = self.aligner.calc_residuals(log_lambdas)
+            loss = residuals @ residuals
 
         else:
             self.set_lambdas(lambdas)
@@ -954,6 +960,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         mu=None,
         cg_rtol=1e-5,
         cg_atol=1e-5,
+        diag_preconditioner=False,
         progress=True,
     ):
         self.progress = progress
@@ -966,6 +973,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
 
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
+        self.diag_preconditioner = diag_preconditioner
         if mu is not None:
             self.set_params(mu)
 
@@ -977,6 +985,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
             progress=self.progress,
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
+            diag_preconditioner=self.diag_preconditioner,
         )
         super().empty_cache()
 
@@ -1115,6 +1124,7 @@ class SitesVCregression(GaussianProcessRegressor):
         max_log_beta=10,
         cg_rtol=1e-5,
         cg_atol=1e-5,
+        diag_preconditioner=False,
         progress=True,
     ):
         self.progress = progress
@@ -1143,6 +1153,7 @@ class SitesVCregression(GaussianProcessRegressor):
 
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
+        self.diag_preconditioner = diag_preconditioner
         if lambdas is not None:
             self.set_lambdas(lambdas)
 
@@ -1154,6 +1165,7 @@ class SitesVCregression(GaussianProcessRegressor):
             progress=self.progress,
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
+            diag_preconditioner=self.diag_preconditioner,
         )
         super().empty_cache()
 

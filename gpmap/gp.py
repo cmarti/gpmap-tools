@@ -472,12 +472,20 @@ class SeqGaussianProcessRegressor:
 
 
 class GaussianProcessRegressor(SeqGaussianProcessRegressor):
-    def __init__(self, base_kernel, progress=True, cg_rtol=1e-5, cg_atol=1e-5):
+    def __init__(
+        self,
+        base_kernel,
+        progress=True,
+        cg_rtol=1e-5,
+        cg_atol=1e-5,
+        diag_preconditioner=False,
+    ):
         self.K = base_kernel
         self.n_genotypes = self.K.shape[0]
         self.progress = progress
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
+        self.diag_preconditioner = diag_preconditioner
 
     def set_data(self, X, y, y_var=None):
         """
@@ -518,8 +526,9 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         K_xx_inv = InverseOperator(
             K_xx_D, method="cg", rtol=self.cg_rtol, atol=self.cg_atol
         )
-        # M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
-        # K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
+        if self.diag_preconditioner:
+            M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
+            K_xx_inv.preconditioner = DiagonalOperator(1 / M_inv_diag)
         return K_xx_inv
 
     def calc_f_posterior_mean(self):
