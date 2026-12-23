@@ -68,7 +68,6 @@ class VCTests(unittest.TestCase):
         # Simulate data
         np.random.seed(0)
         lambdas = np.array([1, 200, 20, 2, 0.2, 0.02])
-        print(lambdas)
         n_alleles, seq_length = 4, lambdas.shape[0] - 1
         vc = VCregression(
             n_alleles=n_alleles, seq_length=seq_length, lambdas=lambdas
@@ -150,7 +149,7 @@ class VCTests(unittest.TestCase):
         data = DataSet("gb1").data
         X, y, y_var = data.index.values, data.y.values, data.y_var.values
         model = VCregression(seq_length=4, alphabet_type="protein")
-        model.fit(X, y, y_var)
+        model.fit(X, y)
         f = model.predict(X_pred=X)["f"]
         r2 = pearsonr(f, y)[0] ** 2
         assert r2 > 0.8
@@ -294,9 +293,9 @@ class VCTests(unittest.TestCase):
             n_alleles=n_alleles,
             lambdas=lambdas,
             cg_rtol=1e-6,
+            diag_preconditioner=True,
         )
         y_var = np.exp(np.random.normal(-2, 3, size=vc.genotypes.shape[0]))
-        print((y_var.min(), y_var.max()))
         f, X, y, y_var = vc.simulate(y_var=y_var, p_missing=0.05)
         idx = vc.likelihood.idx.loc[X]
         X_train_sample = np.random.choice(X, size=50, replace=False)
