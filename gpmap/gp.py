@@ -171,7 +171,7 @@ class SeqGaussianProcessRegressor:
         y = self.likelihood.sample(phi, **kwargs)
         return phi, y
 
-    def simulate(self, X=None, y_var=0.0, p_missing=0, seed=None):
+    def simulate(self, X=None, y_var=0.0, p_missing=0.0, seed=None):
         """
         Simulates data under the specified prior allowing for the addition of
         experimental Gaussian noise and the random omission of genotypes in
@@ -479,6 +479,7 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         cg_rtol=1e-5,
         cg_atol=1e-5,
         diag_preconditioner=False,
+        diag_regularizer=None,
     ):
         self.K = base_kernel
         self.n_genotypes = self.K.shape[0]
@@ -486,6 +487,7 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
         self.diag_preconditioner = diag_preconditioner
+        self.diag_regularizer = diag_regularizer
 
     def set_data(self, X, y, y_var=None):
         """
@@ -524,7 +526,11 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
     def K_xx_inv(self):
         K_xx_D = self.X @ self.K @ self.X_t + self.likelihood.D_var
         K_xx_inv = InverseOperator(
-            K_xx_D, method="cg", rtol=self.cg_rtol, atol=self.cg_atol
+            K_xx_D,
+            method="cg",
+            rtol=self.cg_rtol,
+            atol=self.cg_atol,
+            regularizer=self.diag_regularizer,
         )
         if self.diag_preconditioner:
             M_inv_diag = self.X @ self.K.get_diag() + self.likelihood.y_var
@@ -546,7 +552,6 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
             try:
                 return self.K.cholesky()
             except np.linalg.LinAlgError:
-                return self.K.matrix_sqrt()
                 return self.K.matrix_sqrt()
         else:
             return self.K.matrix_sqrt()

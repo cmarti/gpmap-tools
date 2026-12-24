@@ -104,9 +104,12 @@ class InverseOperator(ExtendedLinearOperator):
         rtol=1e-6,
         maxiter=1000,
         preconditioner_size=0,
+        regularizer=None,
         **kwargs,
     ):
         self.linop = linop
+        if regularizer is not None:
+            self.linop = linop + regularizer * IdentityOperator(linop.shape[0])
         self.shape = linop.shape
         self.dtype = linop.dtype
         self.atol = atol

@@ -263,6 +263,16 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
     cg_atol : float, optional
         The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
+    diag_preconditioner : bool, optional
+        Whether to use the inverse diagonal of the observation covariance, before
+        diagonal regularization, as a conjugate gradient preconditioner. Default
+        is False.
+
+    diag_regularizer : float, optional
+        Value added to the diagonal of the observation covariance before solving,
+        which can improve numerical stability but changes the posterior. Default
+        is None (no diagonal regularization).
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -279,6 +289,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         cg_rtol=1e-5,
         cg_atol=1e-5,
         diag_preconditioner=False,
+        diag_regularizer=None,
         progress=True,
     ):
         self.progress = progress
@@ -304,6 +315,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
         self.diag_preconditioner = diag_preconditioner
+        self.diag_regularizer = diag_regularizer
 
     def get_params(self):
         return np.log(np.append(self.lambda_U_lower_than_P, self.a_values))
@@ -664,6 +676,16 @@ class VCregression(GaussianProcessRegressor):
     cg_atol : float, optional
         The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
+    diag_preconditioner : bool, optional
+        Whether to use the inverse diagonal of the observation covariance, before
+        diagonal regularization, as a conjugate gradient preconditioner. Default
+        is False.
+
+    diag_regularizer : float, optional
+        Value added to the diagonal of the observation covariance before solving,
+        which can improve numerical stability but changes the posterior. Default
+        is None (no diagonal regularization).
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -685,6 +707,7 @@ class VCregression(GaussianProcessRegressor):
         cg_rtol=1e-5,
         cg_atol=1e-5,
         diag_preconditioner=False,
+        diag_regularizer=None,
         progress=True,
     ):
         self.progress = progress
@@ -708,6 +731,7 @@ class VCregression(GaussianProcessRegressor):
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
         self.diag_preconditioner = diag_preconditioner
+        self.diag_regularizer = diag_regularizer
         if lambdas is not None:
             self.set_lambdas(lambdas)
 
@@ -722,6 +746,7 @@ class VCregression(GaussianProcessRegressor):
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
             diag_preconditioner=self.diag_preconditioner,
+            diag_regularizer=self.diag_regularizer,
         )
         super().empty_cache()
 
@@ -947,6 +972,16 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
     cg_atol : float, optional
         The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
+    diag_preconditioner : bool, optional
+        Whether to use the inverse diagonal of the observation covariance, before
+        diagonal regularization, as a conjugate gradient preconditioner. Default
+        is False.
+
+    diag_regularizer : float, optional
+        Value added to the diagonal of the observation covariance before solving,
+        which can improve numerical stability but changes the posterior. Default
+        is None (no diagonal regularization).
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -961,6 +996,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         cg_rtol=1e-5,
         cg_atol=1e-5,
         diag_preconditioner=False,
+        diag_regularizer=None,
         progress=True,
     ):
         self.progress = progress
@@ -974,6 +1010,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
         self.diag_preconditioner = diag_preconditioner
+        self.diag_regularizer = diag_regularizer
         if mu is not None:
             self.set_params(mu)
 
@@ -986,6 +1023,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
             diag_preconditioner=self.diag_preconditioner,
+            diag_regularizer=self.diag_regularizer,
         )
         super().empty_cache()
 
@@ -1104,6 +1142,16 @@ class SitesVCregression(GaussianProcessRegressor):
     cg_atol : float, optional
         The absolute tolerance for the conjugate gradient solver. Default is 1e-5.
 
+    diag_preconditioner : bool, optional
+        Whether to use the inverse diagonal of the observation covariance, before
+        diagonal regularization, as a conjugate gradient preconditioner. Default
+        is False.
+
+    diag_regularizer : float, optional
+        Value added to the diagonal of the observation covariance before solving,
+        which can improve numerical stability but changes the posterior. Default
+        is None (no diagonal regularization).
+
     progress : bool, optional
         Whether to display progress bars during fitting. Default is True.
     """
@@ -1125,6 +1173,7 @@ class SitesVCregression(GaussianProcessRegressor):
         cg_rtol=1e-5,
         cg_atol=1e-5,
         diag_preconditioner=False,
+        diag_regularizer=None,
         progress=True,
     ):
         self.progress = progress
@@ -1154,6 +1203,7 @@ class SitesVCregression(GaussianProcessRegressor):
         self.cg_rtol = cg_rtol
         self.cg_atol = cg_atol
         self.diag_preconditioner = diag_preconditioner
+        self.diag_regularizer = diag_regularizer
         if lambdas is not None:
             self.set_lambdas(lambdas)
 
@@ -1166,6 +1216,7 @@ class SitesVCregression(GaussianProcessRegressor):
             cg_rtol=self.cg_rtol,
             cg_atol=self.cg_atol,
             diag_preconditioner=self.diag_preconditioner,
+            diag_regularizer=self.diag_regularizer,
         )
         super().empty_cache()
 
@@ -1738,37 +1789,6 @@ class SeqDEFT(GeneralizedGaussianProcessRegressor, _DeltaPpriorGP):
             phi = self.b_to_phi(b)
 
         return phi
-
-    def mcmc(
-        self,
-        n_samples=1000,
-        n_chains=4,
-        progress=True,
-        target_accept=0.9,
-        **kwargs,
-    ):
-        def logp(x):
-            loss, grad = self.calc_loss(x, return_grad=True)
-            return (-loss, -grad)
-
-        def logp_grad(x):
-            return -self.calc_grad(x)
-
-        samples = []
-        sampler = HMC(logp, logp_grad, step_size=0.1, path_length=10)
-        for _ in range(n_chains):
-            x0 = self.sample_prior()
-            for s in sampler.sample(x0=x0, n_samples=n_samples):
-                samples.append(s)
-
-            # start = {"x": self.sample_prior(self.a)}
-            # sampler = NUTS(logp, start=start, grad_logp=True,
-            #                 target_accept=0.9, **kwargs)
-            # for s in sampler.sample(n_chains=1, num=2 * n_samples,
-            #                         progress_bar=progress, burn=n_samples):
-            #     samples.append(s[0])
-        samples = np.array(samples)
-        return samples
 
     def set_baseline(self, X=None, baseline_phi=None):
         if baseline_phi is None:
