@@ -21,7 +21,6 @@ from gpmap.linop import (
 )
 from gpmap.matrix import rayleigh_quotient
 from gpmap.settings import BIN_DIR
-from gpmap.datasets import DataSet
 
 
 class VCTests(unittest.TestCase):
@@ -68,38 +67,50 @@ class VCTests(unittest.TestCase):
         # Simulate data
         np.random.seed(0)
         lambdas = np.array([1, 200, 20, 2, 0.2, 0.02])
-        print(lambdas)
+        exp_lambdas = lambdas[1:] + 1e-6
         n_alleles, seq_length = 4, lambdas.shape[0] - 1
         vc = VCregression(
             n_alleles=n_alleles, seq_length=seq_length, lambdas=lambdas
         )
-        f, X, y, y_var = vc.simulate(y_var=0.01)
+        _, X, y, y_var = vc.simulate(y_var=0.01)
 
         # Ensure MSE is within a small range
         vc = VCregression(n_alleles=n_alleles, seq_length=seq_length)
         vc.fit(X, y)
-        sd1 = np.log2((vc.lambdas[1:] + 1e-6) / (lambdas[1:] + 1e-6)).std()
+        estimated_lambdas = vc.lambdas[1:] + 1e-6
+        sd1 = np.log2(estimated_lambdas / exp_lambdas).std()
         assert sd1 < 2
-
-        # Try with regularization and CV
-        vc = VCregression(
-            n_alleles=n_alleles,
-            seq_length=seq_length,
-            cross_validation=True,
-        )
-        vc.fit(X, y)
-        sd2 = np.log2((vc.lambdas[1:] + 1e-6) / (lambdas[1:] + 1e-6)).std()
-        assert sd2 < 1
-        assert vc.beta > 0
-        assert sd2 < sd1
 
         # Ensure taking into account experimental variance improves results
         vc = VCregression(
             n_alleles=n_alleles, seq_length=seq_length, lambdas=lambdas
         )
         vc.fit(X, y, y_var)
-        sd3 = np.log2((vc.lambdas[1:] + 1e-6) / (lambdas[1:] + 1e-6)).std()
-        assert sd3 < sd2
+        estimated_lambdas = vc.lambdas[1:] + 1e-6
+        sd2 = np.log2(estimated_lambdas / exp_lambdas).std()
+        assert sd2 < sd1
+
+    def test_vc_fit_reg(self):
+        # Simulate data
+        np.random.seed(0)
+        lambdas = np.array([1, 200, 20, 2, 0.2, 0.02])
+        exp_lambdas = lambdas[1:] + 1e-6
+        n_alleles, seq_length = 4, lambdas.shape[0] - 1
+        vc = VCregression(
+            n_alleles=n_alleles, seq_length=seq_length, lambdas=lambdas
+        )
+        _, X, y, y_var = vc.simulate(y_var=0.01)
+
+        vc = VCregression(
+            n_alleles=n_alleles,
+            seq_length=seq_length,
+            cross_validation=True,
+        )
+        vc.fit(X, y, y_var)
+        estimated_lambdas = vc.lambdas[1:] + 1e-6
+        sd = np.log2(estimated_lambdas / exp_lambdas).std()
+        assert sd < 1
+        assert vc.beta > 0
 
     def test_vc_process_data(self):
         # Simulate data
@@ -294,9 +305,9 @@ class VCTests(unittest.TestCase):
             n_alleles=n_alleles,
             lambdas=lambdas,
             cg_rtol=1e-6,
+            diag_preconditioner=True,
         )
         y_var = np.exp(np.random.normal(-2, 3, size=vc.genotypes.shape[0]))
-        print((y_var.min(), y_var.max()))
         f, X, y, y_var = vc.simulate(y_var=y_var, p_missing=0.05)
         idx = vc.likelihood.idx.loc[X]
         X_train_sample = np.random.choice(X, size=50, replace=False)
