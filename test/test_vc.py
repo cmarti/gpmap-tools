@@ -161,7 +161,7 @@ class VCTests(unittest.TestCase):
         data = DataSet("gb1").data
         X, y, y_var = data.index.values, data.y.values, data.y_var.values
         model = VCregression(seq_length=4, alphabet_type="protein")
-        model.fit(X, y, y_var)
+        model.fit(X, y)
         f = model.predict(X_pred=X)["f"]
         r2 = pearsonr(f, y)[0] ** 2
         assert r2 > 0.8

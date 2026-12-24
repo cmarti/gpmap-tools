@@ -197,7 +197,6 @@ class LERTests(unittest.TestCase):
         model.fit(X, f)
 
         cor_df = model.get_empirical_pred_correlations_df()
-        print(cor_df)
         assert cor_df.shape == (8, 6)
 
         cols = ["D", "d", "pred_cor", "d_jittered", "emp_cor", "n"]
