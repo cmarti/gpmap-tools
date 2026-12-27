@@ -477,7 +477,7 @@ class GaussianProcessRegressor(SeqGaussianProcessRegressor):
         base_kernel,
         progress=True,
         cg_rtol=1e-5,
-        cg_atol=1e-5,
+        cg_atol=0.0,
         diag_preconditioner=False,
         diag_regularizer=None,
     ):
