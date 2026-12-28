@@ -8,10 +8,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import pearsonr
 
-from gpmap.datasets import DataSet
+from gpmap.datasets import DataSet, list_available_datasets
 from gpmap.inference import (
     LocalEpistasisRegression,
-    SitesVCregression,
+    SSVCregression,
     VCregression,
 )
 from gpmap.linop import (
@@ -164,7 +164,8 @@ class VCTests(unittest.TestCase):
             seq_length=4,
             alphabet_type="protein",
             diag_preconditioner=True,
-            diag_regularizer=5e-2,
+            cg_rtol=1e-3,
+            # diag_regularizer=5e-2,
         )
         model.fit(X, y, y_var=y_var)
         f = model.predict(X_pred=X)["f"]
@@ -436,48 +437,49 @@ class VCTests(unittest.TestCase):
             check_call(cmd)
 
 
-class SkewedVCTests(unittest.TestCase):
-    def xtest_simulate_skewed_vc(self):
-        np.random.seed(1)
-        seq_length, n_alleles = 2, 2
-        vc = VCregression()
+class VCDatasetsTests(unittest.TestCase):
+    def run_dataset_test(self, dataset):
+        np.random.seed(0)
 
-        # With p=1
-        ps = 1 * np.ones((seq_length, n_alleles))
-        L = LaplacianOperator(n_alleles, seq_length)
-        vc.init(seq_length, n_alleles, ps=ps)
-        W = ProjectionOperator(L=L)
-        for k1 in range(seq_length + 1):
-            lambdas = np.zeros(seq_length + 1)
-            lambdas[k1] = 1
+        # Dataset loading
+        data = DataSet(dataset).data
+        X, y, y_var = data.index.values, data.y.values, data.y_var.values
+        X_pred = np.random.choice(X, size=10, replace=False)
 
-            data = vc.simulate(lambdas)
-            f = data["y_true"].values
-
-            for k2 in range(seq_length + 1):
-                W.set_lambdas(k=k2)
-                f_k_rq = rayleigh_quotient(W, f)
-                assert np.allclose(f_k_rq, k1 == k2)
-
-        # with variable ps
-        ps = (
-            np.random.dirichlet(np.ones(n_alleles), size=seq_length) * n_alleles
+        # Model definition
+        model = VCregression(
+            genotypes=X,
+            cg_rtol=1e-3,
+            diag_preconditioner=True,
+            diag_regularizer=5e-2,
         )
-        L = LaplacianOperator(n_alleles, seq_length, ps=ps)
-        vc.init(seq_length, n_alleles, ps=ps)
-        W = ProjectionOperator(L=L)
 
-        for k1 in range(seq_length + 1):
-            lambdas = np.zeros(seq_length + 1)
-            lambdas[k1] = 1
+        # Hyperparameter inference
+        model.fit(X, y, y_var=y_var)
 
-            data = vc.simulate(lambdas)
-            f = data["y_true"].values
+        # Posterior mean
+        pred = model.predict()
+        r = pearsonr(pred.loc[X, "f"], y)[0]
+        assert r > 0.7
 
-            for k2 in range(seq_length + 1):
-                W.set_lambdas(k=k2)
-                f_k_rq = rayleigh_quotient(W, f)
-                assert np.allclose(f_k_rq, k1 == k2)
+        # Posterior variances
+        pred = model.predict(X_pred=X_pred, calc_variance=True)
+        pred = pred.join(data)
+        assert np.all(pred["f_var"] > 0)
+        print(pred)
+        assert np.all(pred["f_var"] < pred["y_var"])
+
+    def test_smn1(self):
+        self.run_dataset_test("smn1")
+
+    def test_gb1(self):
+        self.run_dataset_test("gb1")
+
+    def test_dmsc(self):
+        self.run_dataset_test("dmsc")
+
+    def test_intron(self):
+        self.run_dataset_test("intron.30C")
 
 
 class SitesVCTests(unittest.TestCase):
@@ -486,7 +488,7 @@ class SitesVCTests(unittest.TestCase):
         X = gb1.index.values
         y = gb1.y.values
         y_var = gb1.y_var.values
-        ssvc = SitesVCregression(seq_length=4, alphabet_type="protein")
+        ssvc = SSVCregression(seq_length=4, alphabet_type="protein")
         ler = LocalEpistasisRegression(seq_length=4, alphabet_type="protein")
         ssvc.fit(X, y, y_var)
         ler.fit(X, y, y_var)
@@ -500,7 +502,7 @@ class SitesVCTests(unittest.TestCase):
     def test_alignment_predictions_and_cv_loss(self):
         X = np.array(["AAA", "AAB", "ABA", "ABB", "BAA", "BAB", "BBA"])
         y = np.array([7.0, 3.0, 5.0, 2.0, 8.0, 1.0, 7.0])
-        vc = SitesVCregression(n_alleles=2, seq_length=3, beta=0.5)
+        vc = SSVCregression(n_alleles=2, seq_length=3, beta=0.5)
         vc.fit(X, y)
         fitted_lambdas = vc.lambdas.copy()
         data = vc.process_data((X, y, np.zeros_like(y)))
@@ -531,7 +533,7 @@ class SitesVCTests(unittest.TestCase):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
 
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         lambda_k = np.array([0, 200, 20, 2, 0.2])
         idx = vc.Us.sum(1).astype(int)
         lambda_U = lambda_k[idx]
@@ -568,14 +570,14 @@ class SitesVCTests(unittest.TestCase):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
         lambda_k = np.array([2000, 200, 20, 2, 0.2])
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         idx = vc.Us.sum(1).astype(int)
         lambda_U = lambda_k[idx]
         vc.set_lambdas(lambda_U)
         _, X, y, y_var = vc.simulate(y_var=0.01)
 
         # Ensure MSE is within a small range
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         vc.fit(X, y, y_var=y_var)
         sd = np.log2((vc.lambdas[1:] + 1e-6) / (lambda_U[1:] + 1e-6)).std()
         assert vc.beta == 0.0
@@ -585,7 +587,7 @@ class SitesVCTests(unittest.TestCase):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
         lambda_k = np.array([2000, 200, 20, 2, 0.2])
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         idx = vc.Us.sum(1).astype(int)
         lambda_U = lambda_k[idx]
         vc.set_lambdas(lambda_U)
@@ -609,7 +611,7 @@ class SitesVCTests(unittest.TestCase):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
         lambda_k = np.array([2000, 200, 20, 2, 0.2])
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         idx = vc.Us.sum(1).astype(int)
         lambda_U = lambda_k[idx]
         vc.set_lambdas(lambda_U)
@@ -639,14 +641,14 @@ class SitesVCTests(unittest.TestCase):
         np.random.seed(1)
         seq_length, n_alleles = 4, 4
         lambda_k = np.array([2000, 200, 20, 2, 0.2])
-        vc = SitesVCregression(n_alleles=n_alleles, seq_length=seq_length)
+        vc = SSVCregression(n_alleles=n_alleles, seq_length=seq_length)
         idx = vc.Us.sum(1).astype(int)
         lambda_U = lambda_k[idx]
         vc.set_lambdas(lambda_U)
         _, X, y, y_var = vc.simulate(y_var=0.01, p_missing=0.05)
 
         # Capture error with missing lambdas
-        vc = SitesVCregression(seq_length=seq_length, n_alleles=n_alleles)
+        vc = SSVCregression(seq_length=seq_length, n_alleles=n_alleles)
         try:
             vc.set_data(X, y, y_var)
             vc.predict()
