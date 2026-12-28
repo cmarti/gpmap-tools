@@ -100,8 +100,8 @@ class InverseOperator(ExtendedLinearOperator):
         self,
         linop,
         method="cg",
-        atol=1e-5,
-        rtol=1e-6,
+        atol=0.0,
+        rtol=1e-5,
         maxiter=1000,
         preconditioner_size=0,
         regularizer=None,
@@ -146,6 +146,7 @@ class InverseOperator(ExtendedLinearOperator):
             res = res[0]
 
         elif self.method == "cg":
+            x0 = np.zeros(self.linop.shape[1])
 
             class cb:
                 def __init__(self):
@@ -159,6 +160,7 @@ class InverseOperator(ExtendedLinearOperator):
                 res = cg(
                     self.linop,
                     v,
+                    x0=x0,
                     M=self.preconditioner,
                     atol=self.atol,
                     tol=self.rtol,
@@ -170,6 +172,7 @@ class InverseOperator(ExtendedLinearOperator):
                 res = cg(
                     self.linop,
                     v,
+                    x0=x0,
                     M=self.preconditioner,
                     atol=self.atol,
                     rtol=self.rtol,
