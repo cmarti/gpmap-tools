@@ -287,7 +287,7 @@ class LocalEpistasisRegression(GaussianProcessRegressor):
         a_values=None,
         lambda_U_lower_than_P=None,
         cg_rtol=1e-5,
-        cg_atol=1e-5,
+        cg_atol=0.0,
         diag_preconditioner=False,
         diag_regularizer=None,
         progress=True,
@@ -705,7 +705,7 @@ class VCregression(GaussianProcessRegressor):
         min_log_beta=-2,
         max_log_beta=7,
         cg_rtol=1e-5,
-        cg_atol=1e-5,
+        cg_atol=0.0,
         diag_preconditioner=False,
         diag_regularizer=None,
         progress=True,
@@ -994,7 +994,7 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         alphabet_type="custom",
         mu=None,
         cg_rtol=1e-5,
-        cg_atol=1e-5,
+        cg_atol=0.0,
         diag_preconditioner=False,
         diag_regularizer=None,
         progress=True,
@@ -1083,9 +1083,9 @@ class ConnectednessModelRegression(GaussianProcessRegressor):
         self.set_params(mu=mu)
 
 
-class SitesVCregression(GaussianProcessRegressor):
+class SSVCregression(GaussianProcessRegressor):
     """
-    Site-specific Variance Component regression model for
+    Site-Structured Variance Component regression model for
     sequence-function relationships.
 
     This model enables the inference and prediction of a scalar function in
@@ -1171,7 +1171,7 @@ class SitesVCregression(GaussianProcessRegressor):
         min_log_beta=-5,
         max_log_beta=10,
         cg_rtol=1e-5,
-        cg_atol=1e-5,
+        cg_atol=0.0,
         diag_preconditioner=False,
         diag_regularizer=None,
         progress=True,
