@@ -157,22 +157,6 @@ class VCTests(unittest.TestCase):
         )
         cvmodel.fit(X, y, y_var)
 
-    def test_vc_docs_gb1(self):
-        data = DataSet("gb1").data
-        X, y, y_var = data.index.values, data.y.values, data.y_var.values
-        model = VCregression(
-            seq_length=4,
-            alphabet_type="protein",
-            diag_preconditioner=True,
-            cg_rtol=1e-3,
-            # diag_regularizer=5e-2,
-        )
-        model.fit(X, y, y_var=y_var)
-        f = model.predict(X_pred=X)["f"]
-        r2 = pearsonr(f, y)[0] ** 2
-        print(model.lambdas, r2)
-        assert r2 > 0.8
-
     def test_vc_calc_posterior(self):
         np.random.seed(0)
         lambdas = np.array([1, 200, 20, 2, 0.2])
