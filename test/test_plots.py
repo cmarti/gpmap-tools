@@ -557,6 +557,10 @@ class SummaryStatisticsPlotsTests(unittest.TestCase):
         self.summarizer = GPmapSummarizer(n_alleles=20, seq_length=4, f=f)
         self.V_U = self.summarizer.calc_V_U_variance_components()
 
+        self.smn1 = DataSet("smn1")
+        f = self.smn1.landscape.y.values
+        self.smn1_summarizer = GPmapSummarizer(n_alleles=4, seq_length=8, f=f)
+
     def test_plot_sites_variance_components(self):
         fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
         sites = self.summarizer.calc_sites_variance_perc(self.V_U)
@@ -576,7 +580,7 @@ class SummaryStatisticsPlotsTests(unittest.TestCase):
             pmpl.savefig(fig, fpath)
 
     def test_plot_gamma_i_to_j(self):
-        gamma_i_to_j = self.summarizer.calc_gamma_i_to_j()
+        gamma_i_to_j = self.smn1_summarizer.calc_gamma_i_to_j()
 
         fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
         pmpl.plot_gamma_i_to_j(axes, gamma_i_to_j, values="gamma")
@@ -585,12 +589,38 @@ class SummaryStatisticsPlotsTests(unittest.TestCase):
             fpath = fhand.name
             pmpl.savefig(fig, fpath)
 
-    def test_plot_gamma_ij_to_D(self):
+    def test_plot_gamma_AiBi_to_AjBj(self):
+        gamma_AiBi_to_AjBj = self.smn1_summarizer.calc_gamma_AiBi_to_AjBj()
+
+        fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
+        pmpl.plot_gamma_AiBi_to_AjBj(axes, gamma_AiBi_to_AjBj, values="gamma")
+
+        with NamedTemporaryFile() as fhand:
+            fpath = fhand.name
+            pmpl.savefig(fig, fpath)
+
+    def test_plot_gamma_ij_D(self):
         D = [0]
-        gamma_ij_D = self.summarizer.calc_gamma_ij_D(D=D)
+        gamma_ij_D = self.smn1_summarizer.calc_gamma_ij_D(D=D)
 
         fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
         pmpl.plot_gamma_ij_D(axes, gamma_ij_D, D=D, values="gamma")
+
+        with NamedTemporaryFile() as fhand:
+            fpath = fhand.name
+            pmpl.savefig(fig, fpath)
+
+    def test_plot_calc_gamma_AiBiAjBj_D(self):
+        D = [0]
+        D_alleles = [(0, 1)]
+        gamma_ij_D = self.smn1_summarizer.calc_gamma_AiBiAjBj_D(
+            D=D, D_alleles=D_alleles
+        )
+
+        fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
+        pmpl.plot_gamma_AiBiAjBj_D(
+            axes, gamma_ij_D, D=D, D_alleles=D_alleles, values="gamma"
+        )
 
         with NamedTemporaryFile() as fhand:
             fpath = fhand.name

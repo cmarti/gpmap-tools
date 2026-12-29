@@ -2213,9 +2213,8 @@ def plot_gamma_i_to_j(axes, gamma_i_to_j, values="gamma", cmap="Blues_r"):
     axes: matplotlib.axes.Axes
         The matplotlib Axes object in which to plot the heatmap.
     gamma_i_to_j: pd.DataFrame
-        DataFrame containing the gamma statistics for pairs of sites given a
-        subset of positions D. It should have columns for the pair of
-        sites (i, j) and the corresponding gamma values.
+        DataFrame containing the gamma_i_to_j statistics for every pair of
+        sites (i, j).
     values: str
         Type of gamma values to plot. Options are "gamma" for the classical
         gamma statistics or "correlation" for the corresponding correlations resulting
@@ -2254,6 +2253,96 @@ def plot_gamma_i_to_j(axes, gamma_i_to_j, values="gamma", cmap="Blues_r"):
         yticklabels=m.index,
         aspect="equal",
     )
+
+
+def plot_gamma_AiBi_to_AjBj(
+    axes,
+    gamma_AiBi_to_AjBj,
+    values="gamma",
+    cmap="Blues_r",
+    **kwargs,
+):
+    r"""
+    Plots a heatmap of the gamma statistics capturing the predictability
+    of mutational effects at site `j` across genetic background differing at
+    site `i`.
+
+    Parameters
+    ----------
+    axes: matplotlib.axes.Axes
+        The matplotlib Axes object in which to plot the heatmap.
+    gamma_AiBi_to_AjBj: pd.DataFrame
+        DataFrame containing the gamma_i_to_j statistics for every pair of
+        mutations at every pair of sites (:math:`A_i\to B_i`, :math:`A_j\to B_j`).
+    values: str
+        Type of gamma values to plot. Options are "gamma" for the classical
+        gamma statistics or "correlation" for the corresponding correlations resulting
+        from mean-centering the local epistatic coefficients. Default is "gamma".
+    cmap: str, optional
+        Colormap name to use for the heatmap. Default is "Blues_r".
+    **kwargs: additional keyword arguments
+        Additional keyword arguments to pass to the imshow function.
+    """
+
+    if values == "gamma":
+        gamma_label = r"$\gamma_{A_iB_i \to A_jB_j}$"
+    elif values == "correlation":
+        gamma_label = r"$\widetilde\gamma_{A_iB_i \to A_jB_j}$"
+    else:
+        raise ValueError(f"Invalid values argument: {values}")
+
+    gamma_AiBi_to_AjBj["mut_i"] = [
+        f"{a1}{p}{a2}"
+        for a1, p, a2 in zip(
+            gamma_AiBi_to_AjBj["A_i"],
+            gamma_AiBi_to_AjBj["site_i"],
+            gamma_AiBi_to_AjBj["B_i"],
+        )
+    ]
+    gamma_AiBi_to_AjBj["mut_j"] = [
+        f"{a1}{p}{a2}"
+        for a1, p, a2 in zip(
+            gamma_AiBi_to_AjBj["A_j"],
+            gamma_AiBi_to_AjBj["site_j"],
+            gamma_AiBi_to_AjBj["B_j"],
+        )
+    ]
+    m = pd.pivot_table(
+        gamma_AiBi_to_AjBj, index="mut_i", columns="mut_j", values=values
+    )
+    idx = []
+    mutations = np.unique(gamma_AiBi_to_AjBj[["A_i", "B_i"]].values, axis=0)
+    n_mut = mutations.shape[0]
+    sites = np.unique(gamma_AiBi_to_AjBj["site_i"].values)
+    n_sites = sites.shape[0]
+    for p in sites:
+        for a1, a2 in mutations:
+            idx.append(f"{a1}{p}{a2}")
+    m = m.reindex(index=idx, columns=idx)
+
+    im = axes.imshow(
+        m,
+        cmap=cmap,
+        vmin=0,
+        vmax=1,
+        **kwargs,
+    )
+    plt.colorbar(
+        im,
+        label=gamma_label,
+        shrink=0.8,
+    )
+    axes.set(
+        xticks=n_mut * np.arange(n_sites) + n_mut / 2.0 - 0.5,
+        yticks=n_mut * np.arange(n_sites) + n_mut / 2.0 - 0.5,
+        xticklabels=sites,
+        yticklabels=sites,
+        xlabel="Site $j$",
+        ylabel="Site $i$",
+    )
+    for i in range(n_sites):
+        axes.axhline(i * n_mut - 0.5, color="black", lw=0.5)
+        axes.axvline(i * n_mut - 0.5, color="black", lw=0.5)
 
 
 def plot_gamma_ij_D(axes, gamma_ij_D, D, values="gamma", cmap="Blues_r"):
@@ -2322,3 +2411,94 @@ def plot_gamma_ij_D(axes, gamma_ij_D, D, values="gamma", cmap="Blues_r"):
         yticklabels=m.index,
         aspect="equal",
     )
+
+
+def plot_gamma_AiBiAjBj_D(
+    axes, gamma_AiBiAjBj_D, D, D_alleles, values="gamma", cmap="Blues_r"
+):
+    """
+    Plots a heatmap of the gamma statistics capturing the predictability
+    of epistatic coefficients between pairs of mutations at every possible
+    pair of mutation at every possible pair of sites across background
+    differing at the mutation set D.
+
+    Parameters
+    ----------
+    axes: matplotlib.axes.Axes
+        The matplotlib Axes object in which to plot the heatmap.
+    gamma_AiBiAjBj_D: pd.DataFrame
+        DataFrame containing the gamma statistics for pairs of mutations given a
+        subset of mutations D. It should have columns for the pair of
+        sites (i, j) and pairs of alleles and the corresponding gamma values.
+    D: list
+        List of positions (sites) that define the background subset for which
+        the gamma statistics are computed for labeling the colorbar.
+    D_alleles: list
+        List of alleles corresponding to the positions in D for labeling the colorbar.
+    values: str
+        Type of gamma values to plot. Options are "gamma" for the classical
+        gamma statistics or "correlation" for the corresponding correlations resulting
+        from mean-centering the local epistatic coefficients. Default is "gamma".
+    cmap: str, optional
+        Colormap name to use for the heatmap. Default is "Blues_r".
+    """
+
+    if values == "gamma":
+        gamma_label = r"$\gamma_{\{A_i\to B_i,A_j\to B_j\}}$"
+    elif values == "correlation":
+        gamma_label = r"$\widetilde\gamma_{\{A_i\to B_i,A_j\to B_j\}}$"
+    else:
+        raise ValueError(f"Invalid values argument: {values}")
+
+    gamma_AiBiAjBj_D["mut_i"] = [
+        f"{a1}{p}{a2}"
+        for a1, p, a2 in zip(
+            gamma_AiBiAjBj_D["A_i"],
+            gamma_AiBiAjBj_D["site_i"],
+            gamma_AiBiAjBj_D["B_i"],
+        )
+    ]
+    gamma_AiBiAjBj_D["mut_j"] = [
+        f"{a1}{p}{a2}"
+        for a1, p, a2 in zip(
+            gamma_AiBiAjBj_D["A_j"],
+            gamma_AiBiAjBj_D["site_j"],
+            gamma_AiBiAjBj_D["B_j"],
+        )
+    ]
+    m = pd.pivot_table(
+        gamma_AiBiAjBj_D, index="mut_i", columns="mut_j", values=values
+    )
+    idx = []
+    mutations = np.unique(gamma_AiBiAjBj_D[["A_i", "B_i"]].values, axis=0)
+    n_mut = mutations.shape[0]
+    sites = np.unique(gamma_AiBiAjBj_D["site_i"].values)
+    n_sites = sites.shape[0]
+    for p in sites:
+        for a1, a2 in mutations:
+            idx.append(f"{a1}{p}{a2}")
+    m = m.reindex(index=idx, columns=idx)
+
+    im = axes.imshow(
+        m,
+        cmap=cmap,
+        vmin=0,
+        vmax=1,
+    )
+    D_label = ",".join([f"{a1}{p}{a2}" for p, (a1, a2) in zip(D, D_alleles)])
+    plt.colorbar(
+        im,
+        label=gamma_label + "({" + D_label + "})",
+        shrink=0.8,
+    )
+    axes.set(
+        xticks=n_mut * np.arange(n_sites) + n_mut / 2.0 - 0.5,
+        yticks=n_mut * np.arange(n_sites) + n_mut / 2.0 - 0.5,
+        xticklabels=sites,
+        yticklabels=sites,
+        xlabel="Site $j$",
+        ylabel="Site $i$",
+    )
+    for i in range(n_sites):
+        axes.axhline(i * n_mut - 0.5, color="black", lw=0.5)
+        axes.axvline(i * n_mut - 0.5, color="black", lw=0.5)

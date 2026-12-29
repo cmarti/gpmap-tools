@@ -871,6 +871,18 @@ class GPmapSummarizer:
                         "correlation": corr,
                     }
                 )
+                gammas.append(
+                    {
+                        "site_i": j,
+                        "A_i": A_j,
+                        "B_i": B_j,
+                        "site_j": i,
+                        "A_j": A_i,
+                        "B_j": B_i,
+                        "gamma": gamma,
+                        "correlation": corr,
+                    }
+                )
 
         return pd.DataFrame(gammas)
 
