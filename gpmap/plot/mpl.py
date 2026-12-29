@@ -1894,19 +1894,19 @@ def figure_SeqDEFT_summary(
     return fig
 
 
-def plot_correlation_distance(corr, axes, x="d", y='emp_cor'):
+def plot_correlation_distance(corr, axes, x="d", y="emp_cor"):
     """
     Plot the correlation as a function of Hamming distance.
 
-    This function visualizes the relationship between the Hamming distance 
-    and the empirical correlation by plotting the data points and connecting 
-    them with a line. It also customizes the axes labels, limits, and ticks 
+    This function visualizes the relationship between the Hamming distance
+    and the empirical correlation by plotting the data points and connecting
+    them with a line. It also customizes the axes labels, limits, and ticks
     for better interpretability.
 
     Parameters:
     -----------
     corr : pandas.DataFrame
-        A DataFrame containing the correlation data. It should have columns 
+        A DataFrame containing the correlation data. It should have columns
         corresponding to the x and y variables specified.
     axes : matplotlib.axes.Axes
         The matplotlib Axes object where the plot will be drawn.
@@ -1958,7 +1958,7 @@ def plot_correlation_U_sites(corr, axes, x="d_jittered", y="emp_cor"):
     plot_edges(axes, corr, edges_df, x=x, y=y, alpha=0.1, color="black")
     axes.axhline(0, color="grey", linestyle="--", lw=0.75, alpha=0.5)
     axes.set(
-        xlabel='Hamming distance',
+        xlabel="Hamming distance",
         ylabel="Empirical correlation",
         xticks=np.arange(space.seq_length + 1),
     )
@@ -2131,15 +2131,15 @@ def plot_sites_variance_components(
     """
     positions = sites.columns
     ticks = np.arange(positions.shape[0])
-    orders = np.arange(1, 1 + positions.shape[0])
+    orders = np.arange(1, 1 + positions.shape[0])[::-1]
 
-    im = axes.imshow(sites, cmap=cmap, vmin=vmin, vmax=vmax)
+    im = axes.imshow(sites.loc[orders, :], cmap=cmap, vmin=vmin, vmax=vmax)
     axes.set(
         xticks=ticks,
         xticklabels=positions,
         xlabel=xlabel,
         yticks=ticks,
-        yticklabels=orders[::-1],
+        yticklabels=orders,
         ylabel=ylabel,
         aspect="equal",
     )
@@ -2151,7 +2151,7 @@ def plot_site_pairs_variance_components(
     matrix,
     cmap="Greys",
     vmin=0,
-    vmax=60,
+    vmax=None,
     xlabel="Site 1",
     ylabel="Site 2",
     cbar_label="% pairwise and higher-order\nvariance explained",
@@ -2200,3 +2200,125 @@ def plot_site_pairs_variance_components(
         aspect="equal",
     )
     plt.colorbar(im, ax=axes, fraction=0.046, pad=0.04, label=cbar_label)
+
+
+def plot_gamma_i_to_j(axes, gamma_i_to_j, values="gamma", cmap="Blues_r"):
+    """
+    Plots a heatmap of the gamma statistics capturing the predictability
+    of mutational effects at site `j` across genetic background differing at
+    site `i`.
+
+    Parameters
+    ----------
+    axes: matplotlib.axes.Axes
+        The matplotlib Axes object in which to plot the heatmap.
+    gamma_i_to_j: pd.DataFrame
+        DataFrame containing the gamma statistics for pairs of sites given a
+        subset of positions D. It should have columns for the pair of
+        sites (i, j) and the corresponding gamma values.
+    values: str
+        Type of gamma values to plot. Options are "gamma" for the classical
+        gamma statistics or "correlation" for the corresponding correlations resulting
+        from mean-centering the local epistatic coefficients. Default is "gamma".
+    cmap: str, optional
+        Colormap name to use for the heatmap. Default is "Blues_r".
+    """
+
+    if values == "gamma":
+        gamma_label = r"$\gamma_{i \to j}$"
+    elif values == "correlation":
+        gamma_label = r"$\widetilde\gamma_{i \to j}$"
+    else:
+        raise ValueError(f"Invalid values argument: {values}")
+
+    m = pd.pivot_table(
+        gamma_i_to_j, index="site_i", columns="site_j", values=values
+    )
+    im = axes.imshow(
+        m,
+        cmap=cmap,
+        vmin=0,
+        vmax=1,
+    )
+    plt.colorbar(
+        im,
+        label=gamma_label,
+        shrink=0.8,
+    )
+    axes.set(
+        xlabel="Site $j$",
+        ylabel="Site $i$",
+        xticks=np.arange(m.shape[1]),
+        yticks=np.arange(m.shape[0]),
+        xticklabels=m.columns,
+        yticklabels=m.index,
+        aspect="equal",
+    )
+
+
+def plot_gamma_ij_D(axes, gamma_ij_D, D, values="gamma", cmap="Blues_r"):
+    """
+    Plots a heatmap of the gamma statistics capturing the predictability
+    of epistatic coefficients between pairs of mutations at every possible
+    pair of sites across background differing at the subset of positions D.
+
+    Parameters
+    ----------
+    axes: matplotlib.axes.Axes
+        The matplotlib Axes object in which to plot the heatmap.
+    gamma_ij_D: pd.DataFrame
+        DataFrame containing the gamma statistics for pairs of sites given a
+        subset of positions D. It should have columns for the pair of
+        sites (i, j) and the corresponding gamma values.
+    D: list
+        List of positions (sites) that define the background subset for which
+        the gamma statistics are computed for labeling the colorbar.
+    values: str
+        Type of gamma values to plot. Options are "gamma" for the classical
+        gamma statistics or "correlation" for the corresponding correlations resulting
+        from mean-centering the local epistatic coefficients. Default is "gamma".
+    cmap: str, optional
+        Colormap name to use for the heatmap. Default is "Blues_r".
+    """
+
+    if values == "gamma":
+        gamma_label = r"$\gamma_{\{i,j\}}$"
+    elif values == "correlation":
+        gamma_label = r"$\widetilde\gamma_{\{i,j\}}$"
+    else:
+        raise ValueError(f"Invalid values argument: {values}")
+
+    remaining_sites = np.unique(
+        np.append(gamma_ij_D["site_i"], gamma_ij_D["site_j"])
+    )
+    m = (
+        pd.pivot_table(
+            gamma_ij_D, index="site_i", columns="site_j", values=values
+        )
+        .reindex(index=remaining_sites, columns=remaining_sites)
+        .fillna(0)
+    )
+    m = m + m.T
+    np.fill_diagonal(m.values, np.nan)
+
+    im = axes.imshow(
+        m,
+        cmap=cmap,
+        vmin=0,
+        vmax=1,
+    )
+    D_label = ",".join([str(i) for i in D])
+    plt.colorbar(
+        im,
+        label=gamma_label + "({" + D_label + "})",
+        shrink=0.8,
+    )
+    axes.set(
+        xlabel="Site $j$",
+        ylabel="Site $i$",
+        xticks=np.arange(m.shape[1]),
+        yticks=np.arange(m.shape[0]),
+        xticklabels=m.columns,
+        yticklabels=m.index,
+        aspect="equal",
+    )
