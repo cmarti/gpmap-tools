@@ -221,6 +221,8 @@ class SeqGaussianProcessRegressor:
         >>> f, X, y, y_var = gp.simulate(y_var=0.1, p_missing=0.2, seed=42)
 
         """
+        if seed is not None:
+            np.random.seed(seed)
 
         if X is None:
             u = np.random.uniform(size=self.n_genotypes)
@@ -238,7 +240,7 @@ class SeqGaussianProcessRegressor:
             msg = "y_var shape should match X shape"
             raise ValueError(msg)
         self.likelihood.set_data(X, None, y_var)
-        f, y = self._simulate(seed=seed)
+        f, y = self._simulate()
         return (f, X, y, y_var)
 
     def _transform_posterior(self, mean, cov, B):
