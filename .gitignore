@@ -64,3 +64,6 @@ Thumbs.db
 *.wmv
 
 /.pytest_cache/
+
+/.tox/
+/docs/_build/
