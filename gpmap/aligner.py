@@ -184,7 +184,7 @@ class KernelAligner:
             x_scale="jac",
             ftol=1e-8,
             method="trf",
-            max_nfev=1000,
+            max_nfev=2000,
         )
 
         if not res.success:
