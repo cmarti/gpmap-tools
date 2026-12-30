@@ -2,7 +2,8 @@
 
 gpmap-tools is a Python library containing a suite of tools for inference and visualization of large and complex genotype-phenotype maps for genotypic spaces containing up to several million genotypes.
 
-gpmap-tools is written for Python 3 and is provided under an MIT open source license.
+gpmap-tools is developed using Python 3.8 and tested on Python 3.8 through 3.11.
+It is distributed under the MIT License.
 See [Read the Docs](https://gpmap-tools.readthedocs.io) for tutorials, examples and the API reference.
 
 Please do not hesitate to contact us with any questions or suggestions for improvements.
