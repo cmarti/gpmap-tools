@@ -51,9 +51,10 @@ Before working offline, download the examples you need.
     download_datasets(["gb1", "serine"])
     download_datasets()              # All examples
 
-To use a local copy instead, set ``GPMAP_DATA_DIR`` to the path of the
-repository's ``datasets`` directory before starting Python. Missing files
-in this directory raise an error without contacting GitHub.
+When using an editable installation or running Python from within a checkout,
+gpmap-tools automatically reads the repository's ``datasets`` directory.
+Set ``GPMAP_DATA_DIR`` before starting Python to use a different local copy.
+Missing local files raise an error without contacting GitHub.
 
 By default, ``DataSet.save()`` stores your own datasets in the platform's
 user data directory, separate from the download cache. Set

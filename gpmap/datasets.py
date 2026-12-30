@@ -12,6 +12,7 @@ from platformdirs import user_data_dir
 import gpmap.plot.mpl as plot
 from gpmap.inference import SeqDEFT, VCregression
 from gpmap.randwalk import WMWalk
+from gpmap.settings import local_data_dir
 from gpmap.space import SequenceSpace
 from gpmap.utils import (
     check_error,
@@ -21,7 +22,6 @@ from gpmap.utils import (
     write_edges,
 )
 
-
 # The release tag is the package version. Unchanged files share a cache.
 _REGISTRY = pooch.create(
     path=pooch.os_cache("gpmap-tools"),
@@ -30,7 +30,9 @@ _REGISTRY = pooch.create(
         f"{version('gpmap-tools')}/datasets/"
     ),
 )
-_REGISTRY.load_registry(Path(__file__).parent / "data" / "datasets_registry.txt")
+_REGISTRY.load_registry(
+    Path(__file__).parent / "data" / "datasets_registry.txt"
+)
 _COMPONENTS = {
     "raw_data": ("raw", "", ".pq"),
     "data": ("data", "", ".pq"),
@@ -40,7 +42,9 @@ _COMPONENTS = {
     "relaxation_times": ("visualizations", ".relaxation_times", ".pq"),
 }
 _BUILTINS = {
-    Path(key).stem for key in _REGISTRY.registry if key.startswith("landscapes/")
+    Path(key).stem
+    for key in _REGISTRY.registry
+    if key.startswith("landscapes/")
 }
 
 
@@ -51,10 +55,13 @@ def _user_dir():
 
 def _fetch(key):
     # Treat a checkout or shared data directory as read-only, including on a miss.
-    if "GPMAP_DATA_DIR" in environ:
-        path = Path(environ["GPMAP_DATA_DIR"]).expanduser() / key
+    directory = local_data_dir()
+    if directory is not None:
+        path = directory / key
         if not path.is_file():
-            raise FileNotFoundError(f"Missing file in GPMAP_DATA_DIR: {path}")
+            raise FileNotFoundError(
+                f"Missing local dataset file: {path} (check GPMAP_DATA_DIR)"
+            )
         return str(path)
     return _REGISTRY.fetch(key)
 
@@ -80,7 +87,8 @@ def download_datasets(names=None):
         if unknown:
             raise ValueError(f"Unknown built-in datasets: {sorted(unknown)}")
         keys = [
-            key for key in _REGISTRY.registry
+            key
+            for key in _REGISTRY.registry
             if any(Path(key).name.startswith(name + ".") for name in names)
         ]
     return [_fetch(key) for key in keys]
@@ -96,23 +104,23 @@ def list_available_datasets():
 
 class DataSet:
     """
-    DataSet object for managing and manipulating various components 
-    related to a specific dataset. This includes the original data, 
+    DataSet object for managing and manipulating various components
+    related to a specific dataset. This includes the original data,
     reconstructed landscape, and visualization coordinates.
 
     Parameters
     ----------
     dataset_name : str
         The name of the dataset to load from the built-in list. If `data`
-        or `landscape` are provided, this will be the name assigned to 
+        or `landscape` are provided, this will be the name assigned to
         the new dataset.
 
     data : pd.DataFrame, shape (n_obs, n_features), optional
-        A DataFrame containing the experimental data with genotypes 
+        A DataFrame containing the experimental data with genotypes
         as the index.
 
     landscape : pd.DataFrame, shape (n_genotypes, 1), optional
-        A DataFrame containing the complete combinatorial landscape 
+        A DataFrame containing the complete combinatorial landscape
         used to build the remaining components of the dataset.
     """
 
@@ -142,8 +150,12 @@ class DataSet:
 
     @name.setter
     def name(self, dataset_name):
-        if (not dataset_name or dataset_name in (".", "..")
-                or Path(dataset_name).name != dataset_name or "\\" in dataset_name):
+        if (
+            not dataset_name
+            or dataset_name in (".", "..")
+            or Path(dataset_name).name != dataset_name
+            or "\\" in dataset_name
+        ):
             raise ValueError("Dataset name must be a single path component")
         self._name = dataset_name
 
@@ -154,12 +166,16 @@ class DataSet:
             if self.name in _BUILTINS:
                 key = f"{folder}/{self.name}{suffix}{ext}"
                 if key not in _REGISTRY.registry:
-                    raise ValueError(f"{component} for dataset {self.name} not found")
+                    raise ValueError(
+                        f"{component} for dataset {self.name} not found"
+                    )
                 path = _fetch(key)
             else:
                 path = _user_dir() / self.name / (component + ext)
                 if not path.is_file():
-                    raise ValueError(f"{component} for dataset {self.name} not found")
+                    raise ValueError(
+                        f"{component} for dataset {self.name} not found"
+                    )
             reader = read_edges if component == "edges" else read_dataframe
             setattr(self, attr, reader(str(path)))
         return getattr(self, attr)
@@ -192,7 +208,7 @@ class DataSet:
         """
         Generate a SequenceSpace object from the dataset's landscape.
 
-        This method constructs a SequenceSpace object using the genotypes 
+        This method constructs a SequenceSpace object using the genotypes
         and their corresponding values from the dataset's landscape.
 
         Returns
@@ -292,20 +308,20 @@ class DataSet:
 
     def build(self):
         """
-        Build the dataset by inferring the landscape, calculating visualization, 
+        Build the dataset by inferring the landscape, calculating visualization,
         and saving the results.
 
         This method performs the following steps:
         1. Checks if the `landscape` attribute exists. If not, it infers the landscape.
-        2. Computes a mean function based on the mean and maximum values of the 
+        2. Computes a mean function based on the mean and maximum values of the
            `y` attribute in the landscape.
-        3. Calculates visualization data using the specified number of samples (`Ns`) 
+        3. Calculates visualization data using the specified number of samples (`Ns`)
            and the computed mean function.
         4. Saves the processed data.
 
         Notes
         -----
-        The method assumes that the `landscape` attribute is a dictionary-like object 
+        The method assumes that the `landscape` attribute is a dictionary-like object
         with a key `"y"` containing numerical data.
 
         Raises
@@ -335,15 +351,17 @@ class DataSet:
             value = getattr(self, "_" + component, None)
             if value is not None:
                 path = target / (prefix + component + ext)
-                writer = write_edges if component == "edges" else write_dataframe
+                writer = (
+                    write_edges if component == "edges" else write_dataframe
+                )
                 writer(value, str(path))
 
     def plot(self):
-        '''
+        """
         Makes a two panel figure with the relaxation times associated to
         the computed Diffusion axes and a low dimensional representation
         of the complete genotype-phenotype map from this ``DataSet``.
-        '''
+        """
         fig, subplots = plt.subplots(1, 2, figsize=(8, 3.5))
         axes = subplots[0]
         plot.plot_relaxation_times(self.relaxation_times, axes)

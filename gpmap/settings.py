@@ -1,5 +1,6 @@
 from os import environ
 from os.path import abspath, dirname, join
+from pathlib import Path
 
 from Bio.Data import IUPACData
 from platformdirs import user_cache_dir
@@ -7,7 +8,34 @@ from platformdirs import user_cache_dir
 # Directories
 BASE_DIR = abspath(join(dirname(__file__), ".."))
 BIN_DIR = join(BASE_DIR, 'gpmap', "bin")
-DATASETS_DIR = environ.get("GPMAP_DATA_DIR", user_cache_dir("gpmap-tools"))
+
+
+def _checkout_data_dir():
+    # Editable installs point at the source tree. A wheel can also be used
+    # from a checkout, for example when running a notebook under docs/.
+    cwd = Path.cwd()
+    for root in (Path(BASE_DIR), cwd, *cwd.parents):
+        registry = root / "gpmap/data/datasets_registry.txt"
+        if (
+            (root / "pyproject.toml").is_file()
+            and registry.is_file()
+            and (root / "datasets").is_dir()
+        ):
+            return root / "datasets"
+    return None
+
+
+CHECKOUT_DATA_DIR = _checkout_data_dir()
+
+
+def local_data_dir():
+    """Resolve the read-only dataset directory, or None for Pooch downloads."""
+    if "GPMAP_DATA_DIR" in environ:
+        return Path(environ["GPMAP_DATA_DIR"]).expanduser()
+    return CHECKOUT_DATA_DIR
+
+
+DATASETS_DIR = str(local_data_dir() or user_cache_dir("gpmap-tools"))
 RAW_DATA_DIR = join(DATASETS_DIR, "raw")
 PROCESSED_DIR = join(DATASETS_DIR, "data")
 LANDSCAPES_DIR = join(DATASETS_DIR, "landscapes")

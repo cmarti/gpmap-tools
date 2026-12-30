@@ -32,8 +32,8 @@ Tox installs a fresh wheel in each selected environment under `.tox/`.
 Arguments after `--` replace the default `test` path. Local tests and GitHub
 Actions share `[tool.tox].env_list` in `pyproject.toml`.
 
-Tox reads example data directly from [datasets/](datasets/README.md). For
-interactive use from a checkout, run `export GPMAP_DATA_DIR="$PWD/datasets"`.
+Tests and interactive sessions in a checkout automatically use
+[datasets/](datasets/README.md). Set `GPMAP_DATA_DIR` to use another copy.
 
 ## Documentation
 
