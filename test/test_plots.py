@@ -605,6 +605,10 @@ class SummaryStatisticsPlotsTests(unittest.TestCase):
 
         fig, axes = pmpl.init_fig(1, 1, colsize=4, rowsize=3.5)
         pmpl.plot_gamma_ij_D(axes, gamma_ij_D, D=D, values="gamma")
+        heatmap = axes.images[0].get_array()
+        np.testing.assert_array_equal(
+            np.ma.getmaskarray(heatmap), np.eye(len(heatmap), dtype=bool)
+        )
 
         with NamedTemporaryFile() as fhand:
             fpath = fhand.name

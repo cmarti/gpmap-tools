@@ -2388,7 +2388,7 @@ def plot_gamma_ij_D(axes, gamma_ij_D, D, values="gamma", cmap="Blues_r"):
         .fillna(0)
     )
     m = m + m.T
-    np.fill_diagonal(m.values, np.nan)
+    m = m.mask(np.eye(len(m), dtype=bool))
 
     im = axes.imshow(
         m,
