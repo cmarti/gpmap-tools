@@ -13,7 +13,7 @@ docs/usage/.ipynb_checkpoints
 docs/html
 docs/build_docs.sh
 docs/notebooks
-gpmap/datasets/*/test*
+/datasets/*/test.*
 
 # Other programs files
 .pydevproject
@@ -64,3 +64,6 @@ Thumbs.db
 *.wmv
 
 /.pytest_cache/
+
+/.tox/
+/docs/_build/

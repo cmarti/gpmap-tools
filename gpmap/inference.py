@@ -936,6 +936,65 @@ class VCregression(GaussianProcessRegressor):
         self.set_lambdas(lambdas)
         self.vc_df = self.get_variance_components(lambdas)
 
+    def get_prior_correlations_df(self, centered=True):
+        """
+        Compute prior correlations for pairs of sequences
+        at every possible distance d.
+
+        Returns
+        -------
+        pandas.DataFrame
+            DataFrame indexed by concatenated site labels with columns
+            - d: distance between a pair of sequences
+            - pred_cor: predicted autocovariance (from the current aligner) normalized likewise
+
+        """
+        d = np.arange(self.seq_length + 1)
+        lambdas = self.lambdas
+        if centered:
+            lambdas = lambdas.copy()
+            lambdas[0] = 0.0
+        pred_covs = self.aligner.predict(lambdas)
+        pred_corrs = pred_covs / pred_covs[0]
+
+        df = pd.DataFrame(
+            {
+                "d": d,
+                "pred_cor": pred_corrs,
+            },
+        )
+        return df
+
+    def get_empirical_pred_correlations_df(self, centered=True):
+        """
+        Compute empirical and predicted correlations for pairs of sequences
+        at every possible distance d.
+
+        Parameters
+        ----------
+        centered : bool, optional
+            By default, center the observed phenotypes by their sample mean
+            and remove the constant component from the predicted kernel.
+            Set to False to compare the second moments used in kernel
+            alignment, each normalized by its zero-lag value.
+
+        Returns
+        -------
+        pandas.DataFrame
+            DataFrame indexed by concatenated site labels with columns
+            - d: distance between a pair of sequences
+            - n: number of observations for that distance
+            - emp_cor: empirical autocovariance normalized by the zero-lag value
+            - pred_cor: predicted autocovariance (from the current aligner) normalized likewise
+
+        """
+        obs_covs, ns = self.gpdata.calc_covariance_distance(centered=centered)
+        obs_corrs = obs_covs / obs_covs[0]
+        df = self.get_prior_correlations_df(centered=centered)
+        df["emp_cor"] = obs_corrs
+        df["n"] = ns
+        return df
+
 
 class ConnectednessModelRegression(GaussianProcessRegressor):
     """

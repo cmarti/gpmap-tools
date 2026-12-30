@@ -88,10 +88,10 @@ def main():
         y = None
     else:
         log.write("Loading weights for input sequences")
-        y = np.array([x.strip() for x in open(y_fpath)])
+        y = np.array([float(x.strip()) for x in open(y_fpath)])
 
     # Load annotation data
-    seqdeft = SeqDEFT(P, a=a_value, num_reg=num_a, genotypes=X)
+    seqdeft = SeqDEFT(P=P, a=a_value, num_reg=num_a, genotypes=X)
     if get_a_values:
         log.write("Initializint SeqDEFT model")
         seqdeft.set_data(

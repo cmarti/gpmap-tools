@@ -1,9 +1,9 @@
 # gpmap-tools: tools for inference and visualization of complex genotype-phenotype maps
 
-gpmap-tools is a python library containing a suite of tools for inference and visualization of large and complex genotype-phenotype maps for genotypic spaces containing up to several million genotypes. 
+gpmap-tools is a Python library containing a suite of tools for inference and visualization of large and complex genotype-phenotype maps for genotypic spaces containing up to several million genotypes.
 
 gpmap-tools is written for Python 3 and is provided under an MIT open source license.
-The documentation provided [here](https://gpmap-tools.readthedocs.io) is meant guide users through the basic principles underlying the method as well as explain how to use it for calculating the embedding coordinates and use the functionalities provided for advanced plotting of their own fitness landscapes. 
+See [Read the Docs](https://gpmap-tools.readthedocs.io) for tutorials, examples and the API reference.
 
 Please do not hesitate to contact us with any questions or suggestions for improvements.
 
@@ -22,32 +22,23 @@ conda create -n gpmap python=3.8
 conda activate gpmap
 ```
 
-### Users: install from PyPI
+### Install from PyPI
 
 ```
 pip install gpmap-tools
 ```
 
-### Developers: from from repository
+## Development
 
-Download the repository using git and cd into it
+- [Development, testing and documentation](CONTRIBUTING.md)
+- [Release instructions](RELEASE.md)
+- [Changelog](CHANGELOG.md)
 
-```bash
-git clone https://github.com/cmarti/gpmap-tools.git
-cd gpmap_tools
-pip install .
-```
-
-Run tests using pytest
-
-```bash
-pytest test
-```
-
-# References
+## References
 - Martí-Gómez, C.; Zhou, J.; Chen W.; Kinney J. B.; Mccandlish, D. M. Inference and visualization of complex genotype-phenotype maps. Molecular Biology and Evolution (2026). [doi](https://academic.oup.com/mbe/article/43/2/msag023/8456298)
-- Martí-Gómez, C and McCandlish, DM. Inference of fitness landscapes with heterogenous patterns of epistasis across sites (2026). In preparation.
+- Martí-Gómez, C and McCandlish, DM. Inference of fitness landscapes with heterogenous patterns of epistasis across sites (2026). [doi](https://www.biorxiv.org/content/10.64898/2026.06.25.734428v1).
 - Zhou, J.; McCandlish D. M.; Minimum epistasis interpolation for sequence-function relationships. Nat. Comm. (2020) [doi](https://www.nature.com/articles/s41467-020-15512-5)
 - Zhou, J.; Wong, M. S.; Chen, W.; Krainer, A. R.; Kinney J. B.; Mccandlish, D. M. Higher-Order Epistasis and Phenotypic Prediction. PNAS (2022). [doi](https://doi.org/10.1073/pnas.2204233119).
 - Chen WC, Zhou J, Sheltzer JM, Kinney JB, McCandlish DM. Field theoretic density estimation for biological sequence space with applications to 5' splice site diversity and aneuploidy in cancer. PNAS (2021). [doi](https://www.pnas.org/doi/10.1073/pnas.2025782118)
 - Mccandlish, D. M. Visualizing fitness landscapes. Evolution (2011). [doi](https://doi.org/10.1111/j.1558-5646.2011.01236.x)
+

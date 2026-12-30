@@ -312,6 +312,51 @@ class GPmapSummarizer:
         vcs["variance_perc"] = 100 * vcs["variance"] / total_variance
         return vcs
 
+    def calc_pw_and_ho_variance_perc_matrix(self, V_U_vcs):
+        """
+        Compute the percentage variance explained by pairwise and higher-order
+        genetic interactions involving every possible pair of sites from previously
+        computed V_U variance components.
+
+        Parameters
+        ----------
+        V_U_vcs : pd.DataFrame
+            DataFrame with shape (seq_length, 5) and columns:
+
+            - ``U``: subset of sites
+            - ``k``: interaction order (1..seq_length)
+            - ``variance``: total variance explained by order k
+            - ``variance_perc``: percentage of total variance explained by k
+            - ``variance_perc_cum``: cumulative percentage up to and including k
+
+            This DataFrame is the output of ``calc_V_U_variance_components``.
+
+        Returns
+        -------
+        vcs_perc : pd.DataFrame
+            Table with columns ``site1``, ``site2``, ``pw_variance``, and
+            ``ho_variance`` that reports the percentage variance contributed
+            by pairwise and higher-order interactions for each site pair.
+        """
+        pairs_pw = self.calc_site_pairs_variance_perc(
+            V_U_vcs.loc[V_U_vcs["k"] == 2, :]
+        )
+        pairs_ho = self.calc_site_pairs_variance_perc(V_U_vcs, min_k=3)
+        m_bottom = pairs_pw.pivot(
+            index="site1", columns="site2", values="variance_perc"
+        )
+        m_bottom = (
+            m_bottom.reindex(self.positions).T.reindex(self.positions).fillna(0)
+        )
+        m_top = pairs_ho.pivot(
+            index="site1", columns="site2", values="variance_perc"
+        )
+        m_top = (
+            m_top.reindex(self.positions).T.reindex(self.positions).fillna(0).T
+        )
+        m = m_top + m_bottom
+        return m
+
     def calc_U_avg_squared_epistatic_coeff(
         self, U, U_alleles=None, D=None, D_alleles=None
     ):
@@ -610,13 +655,13 @@ class GPmapSummarizer:
         covariance_U_D = self.calc_covariance_U_D(
             U, D, U_alleles=U_alleles, D_alleles=D_alleles
         )
-        
+
         if D_alleles is None:
             variance = self.calc_covariance_U_D(
                 U, [], U_alleles=U_alleles, D_alleles=None
             )
             denom = variance
-            
+
         else:
             D_alleles_1 = [[x[0]] for x in D_alleles]
             D_alleles_2 = [[x[1]] for x in D_alleles]
@@ -626,11 +671,11 @@ class GPmapSummarizer:
             var2 = self.calc_epistatic_coeff_variance(
                 U, U_alleles, D=D, D_alleles=D_alleles_2
             )
-            denom  = (np.sqrt(var1) * np.sqrt(var2))
-        
-        if denom == 0.:
+            denom = np.sqrt(var1) * np.sqrt(var2)
+
+        if denom == 0.0:
             return np.nan
-            
+
         correlation_U_D = covariance_U_D / denom
         return correlation_U_D
 
@@ -733,7 +778,6 @@ class GPmapSummarizer:
         mutations = list(combinations(range(self.n_alleles), 2))
 
         for i, j in combinations(self.positions, 2):
-
             for (A_i, B_i), (A_j, B_j) in product(mutations, repeat=2):
                 D, U = [i], [j]
                 U_alleles = [(A_j, B_j)]
@@ -823,6 +867,18 @@ class GPmapSummarizer:
                         "site_j": j,
                         "A_j": A_j,
                         "B_j": B_j,
+                        "gamma": gamma,
+                        "correlation": corr,
+                    }
+                )
+                gammas.append(
+                    {
+                        "site_i": j,
+                        "A_i": A_j,
+                        "B_i": B_j,
+                        "site_j": i,
+                        "A_j": A_i,
+                        "B_j": B_i,
                         "gamma": gamma,
                         "correlation": corr,
                     }

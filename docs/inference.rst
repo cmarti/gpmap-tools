@@ -14,5 +14,5 @@ Gaussian Process regression techniques.
 .. toctree::
     :maxdepth: 1
 
-    usage/VCregression.ipynb
+    usage/regression.ipynb
     usage/SeqDEFT.ipynb

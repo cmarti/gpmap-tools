@@ -12,13 +12,16 @@ Regression
     :members: fit, predict, make_contrasts, sample_prior, simulate
 
 .. autoclass:: gpmap.inference.VCregression
-    :members: fit, predict, make_contrasts, sample_prior, simulate, get_variance_components
+    :members: fit, predict, make_contrasts, sample_prior, simulate, get_variance_components, get_empirical_pred_correlations_df
 
 .. autoclass:: gpmap.inference.ConnectednessModelRegression
     :members: fit, predict, make_contrasts, sample_prior, simulate, get_decay_factors
 
 .. autoclass:: gpmap.inference.LocalEpistasisRegression
-    :members: fit, predict, make_contrasts, sample_prior, simulate, get_empirical_pred_correlations_df, get_a_values, get_lambda_U_values
+    :members: fit, predict, make_contrasts, sample_prior, simulate, get_empirical_pred_correlations_df, get_variance_components, get_Pway_epistatic_coeffs_prior_statistics
+
+.. autoclass:: gpmap.inference.SSVCregression
+    :members: fit, predict, make_contrasts, sample_prior, simulate, get_empirical_pred_correlations_df, get_variance_components, get_Pway_epistatic_coeffs_prior_statistics
 
 Density estimation
 ^^^^^^^^^^^^^^^^^^
@@ -38,7 +41,12 @@ Complete landscapes
 .. autoclass:: gpmap.summary.GPmapSummarizer
     :members: calc_V_k_variance_components, calc_root_mean_squared_epistatic_coeff,
         calc_V_U_variance_components, calc_sites_variance_perc, 
-        calc_site_pairs_variance_perc, calc_U_root_mean_squared_epistatic_coeffs
+        calc_site_pairs_variance_perc, calc_pw_and_ho_variance_perc_matrix,
+        calc_background_avg_epistatic_coeff, calc_epistatic_coeff_variance,
+        calc_U_root_mean_squared_epistatic_coeffs,
+        calc_gamma_U_D, calc_correlation_U_D,
+        calc_gamma_i_to_j, calc_gamma_ij_D,
+        calc_gamma_AiBi_to_AjBj, calc_gamma_AiBiAjBj_D,
 
 Visualization
 -------------
@@ -76,6 +84,10 @@ Summary statistics
 .. autofunction:: gpmap.plot.mpl.plot_kth_variance_components
 .. autofunction:: gpmap.plot.mpl.plot_sites_variance_components
 .. autofunction:: gpmap.plot.mpl.plot_site_pairs_variance_components
+.. autofunction:: gpmap.plot.mpl.plot_gamma_i_to_j
+.. autofunction:: gpmap.plot.mpl.plot_gamma_ij_D
+.. autofunction:: gpmap.plot.mpl.plot_gamma_AiBi_to_AjBj
+.. autofunction:: gpmap.plot.mpl.plot_gamma_AiBiAjBj_D
 
 Matplotlib Backend
 ^^^^^^^^^^^^^^^^^^
@@ -106,8 +118,9 @@ Datasets
 --------
 
 .. autofunction:: gpmap.datasets.list_available_datasets
+.. autofunction:: gpmap.datasets.download_datasets
 .. autoclass:: gpmap.datasets.DataSet
-    :members: data, landscape, to_sequence_space, calc_visualization,
+    :members: raw_data, data, landscape, to_sequence_space, calc_visualization,
               nodes, edges, relaxation_times, plot, save
 
 Utilities

@@ -6,13 +6,15 @@
 
 # -- Path setup --------------------------------------------------------------
 
-# If extensions (or modules to document with autodoc) are in another directory,
-# add these directories to sys.path here. If the directory is relative to the
-# documentation root, use os.path.abspath to make it absolute, like shown here.
-#
 import os
-import sys
-sys.path.insert(0, os.path.abspath('.'))
+from importlib.metadata import version as package_version
+from pathlib import Path
+
+import pypandoc
+
+# nbsphinx looks for the Pandoc executable on PATH.
+pandoc_dir = Path(pypandoc.get_pandoc_path()).parent
+os.environ['PATH'] = os.pathsep.join([str(pandoc_dir), os.environ['PATH']])
 
 
 # -- Project information -----------------------------------------------------
@@ -22,7 +24,7 @@ copyright = '2025, Carlos Martí, David McCandlish'
 author = 'Carlos Martí, David McCandlish'
 
 # The full version, including alpha/beta/rc tags
-release = '0.3.2'
+release = package_version('gpmap_tools')
 
 
 # -- General configuration ---------------------------------------------------
@@ -40,6 +42,9 @@ extensions = [
 # Do NOT automatically execute notebooks when building.
 nbsphinx_execute = 'never'
 
+# API members are documented inline, without individual stub pages.
+numpydoc_class_members_toctree = False
+
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ['_templates']
 
@@ -55,7 +60,7 @@ master_doc = 'index'
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = ['_build', '**.ipynb_checkpoints']
+exclude_patterns = ['_build', 'build', 'html', '**.ipynb_checkpoints']
 
 # -- Options for HTML output -------------------------------------------------
 
@@ -68,3 +73,12 @@ html_theme = 'sphinx_rtd_theme'
 # relative to this directory. They are copied after the builtin static files,
 # so a file named "default.css" will overwrite the builtin "default.css".
 html_static_path = ["figures"]
+
+# These sites expect HTML requests with an identifiable client.
+linkcheck_request_headers = {
+    host: {
+        'Accept': 'text/html,application/xhtml+xml',
+        'User-Agent': 'gpmap-tools documentation link checker (https://github.com/cmarti/gpmap-tools)',
+    }
+    for host in ('https://www.cshl.edu', 'https://www.broadinstitute.org', 'https://genome.cshlp.org')
+}
