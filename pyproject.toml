@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gpmap_tools"
-version = "0.4.3"
+version = "0.5.0"
 description = "Tools for inference and visualization of complex genotype-phenotype maps"
 readme = "README.md"
 license = { text = "MIT" }
@@ -13,6 +13,8 @@ authors = [
 ]
 dependencies = [
     "biopython",
+    "pooch>=1.7",
+    "platformdirs>=2",
     "matplotlib",
     "tqdm",
     "numpy",
@@ -49,10 +51,7 @@ filter_genotypes = "gpmap.bin.filter_genotypes:main"
 
 [tool.setuptools]
 packages = ["gpmap", "gpmap.bin", "gpmap.plot"]
-package-data = {"gpmap" = ["datasets/data/*",
-                           "datasets/landscapes/*",
-                           "datasets/raw/*",
-                           "datasets/visualizations/*"]}
+package-data = {"gpmap" = ["data/datasets_registry.txt"]}
 
 [project.urls]
 Documentation = "https://gpmap-tools.readthedocs.io"
@@ -71,6 +70,8 @@ deps = ["pytest"]
 commands = [["pytest", "--import-mode=importlib", { replace = "posargs", default = ["test"], extend = true }]]
 
 [tool.tox.env_run_base.set_env]
+GPMAP_DATA_DIR = "{tox_root}/datasets"
+GPMAP_USER_DATA_DIR = "{env_tmp_dir}/datasets"
 MPLBACKEND = "Agg"
 OPENBLAS_NUM_THREADS = "1"
 MKL_NUM_THREADS = "1"
@@ -108,3 +109,43 @@ description = "Explicitly execute example notebooks without overwriting them"
 base_python = ["3.11"]
 deps = ["nbmake", "ipykernel", "logomaker", "seaborn"]
 commands = [["pytest", "--nbmake", "--nbmake-kernel=python3", "--nbmake-timeout=3600", { replace = "posargs", default = ["docs/usage"], extend = true }]]
+
+[tool.tox.release]
+base_python = ["3.11"]
+uv_python_preference = "managed"
+package = "skip"
+deps = ["build>=1.2", "packaging", "twine", "tox>=4.32", "tox-uv", "pip"]
+commands = [["python", "tools/release.py", "{env_name}"]]
+
+[tool.tox.env.build]
+base = ["release"]
+description = "Build a fresh source distribution and wheel"
+
+[tool.tox.env.check-dist]
+base = ["release"]
+description = "Check distribution metadata and package contents"
+
+[tool.tox.env.test-dist]
+base = ["release"]
+description = "Test the wheel across the matrix and the source distribution on 3.11"
+
+[tool.tox.env.release-check]
+commands_pre = [["python", "-m", "unittest", "tools.release_tests"]]
+base = ["release"]
+description = "Build and validate release artifacts, tests and documentation locally"
+
+[tool.tox.env.publish-test]
+base = ["release"]
+description = "Upload validated artifacts to TestPyPI"
+
+[tool.tox.env.test-testpypi]
+base = ["release"]
+description = "Download and test the exact TestPyPI wheel"
+
+[tool.tox.env.publish]
+base = ["release"]
+description = "Upload validated artifacts to production PyPI"
+
+[tool.tox.env.test-pypi]
+base = ["release"]
+description = "Download and test the exact production PyPI wheel"

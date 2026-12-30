@@ -1,11 +1,13 @@
+from os import environ
 from os.path import abspath, dirname, join
 
 from Bio.Data import IUPACData
+from platformdirs import user_cache_dir
 
 # Directories
 BASE_DIR = abspath(join(dirname(__file__), ".."))
 BIN_DIR = join(BASE_DIR, 'gpmap', "bin")
-DATASETS_DIR = join(BASE_DIR, 'gpmap', "datasets")
+DATASETS_DIR = environ.get("GPMAP_DATA_DIR", user_cache_dir("gpmap-tools"))
 RAW_DATA_DIR = join(DATASETS_DIR, "raw")
 PROCESSED_DIR = join(DATASETS_DIR, "data")
 LANDSCAPES_DIR = join(DATASETS_DIR, "landscapes")

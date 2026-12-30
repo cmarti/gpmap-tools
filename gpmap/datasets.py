@@ -1,15 +1,17 @@
 #!/usr/bin/env python
-from os import listdir
-from os.path import exists, join
+from importlib.metadata import version
+from os import environ
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+import pooch
+from platformdirs import user_data_dir
 
 import gpmap.plot.mpl as plot
 from gpmap.inference import SeqDEFT, VCregression
 from gpmap.randwalk import WMWalk
-from gpmap.settings import LANDSCAPES_DIR, PROCESSED_DIR, RAW_DATA_DIR, VIZ_DIR
 from gpmap.space import SequenceSpace
 from gpmap.utils import (
     check_error,
@@ -18,6 +20,78 @@ from gpmap.utils import (
     write_dataframe,
     write_edges,
 )
+
+
+# The release tag is the package version. Unchanged files share a cache.
+_REGISTRY = pooch.create(
+    path=pooch.os_cache("gpmap-tools"),
+    base_url=(
+        "https://raw.githubusercontent.com/cmarti/gpmap-tools/"
+        f"{version('gpmap-tools')}/datasets/"
+    ),
+)
+_REGISTRY.load_registry(Path(__file__).parent / "data" / "datasets_registry.txt")
+_COMPONENTS = {
+    "raw_data": ("raw", "", ".pq"),
+    "data": ("data", "", ".pq"),
+    "landscape": ("landscapes", "", ".pq"),
+    "nodes": ("visualizations", ".nodes", ".pq"),
+    "edges": ("visualizations", ".edges", ".npz"),
+    "relaxation_times": ("visualizations", ".relaxation_times", ".pq"),
+}
+_BUILTINS = {
+    Path(key).stem for key in _REGISTRY.registry if key.startswith("landscapes/")
+}
+
+
+def _user_dir():
+    default = Path(user_data_dir("gpmap-tools")) / "datasets"
+    return Path(environ.get("GPMAP_USER_DATA_DIR", default)).expanduser()
+
+
+def _fetch(key):
+    # Treat a checkout or shared data directory as read-only, including on a miss.
+    if "GPMAP_DATA_DIR" in environ:
+        path = Path(environ["GPMAP_DATA_DIR"]).expanduser() / key
+        if not path.is_file():
+            raise FileNotFoundError(f"Missing file in GPMAP_DATA_DIR: {path}")
+        return str(path)
+    return _REGISTRY.fetch(key)
+
+
+def download_datasets(names=None):
+    """Cache all available components of one or more built-in datasets.
+
+    Parameters
+    ----------
+    names : str or iterable of str, optional
+        Dataset name or names. Omit to download all registered files.
+
+    Returns
+    -------
+    list of str
+        Local paths of the requested files.
+    """
+    if names is None:
+        keys = _REGISTRY.registry
+    else:
+        names = {names} if isinstance(names, str) else set(names)
+        unknown = names - _BUILTINS
+        if unknown:
+            raise ValueError(f"Unknown built-in datasets: {sorted(unknown)}")
+        keys = [
+            key for key in _REGISTRY.registry
+            if any(Path(key).name.startswith(name + ".") for name in names)
+        ]
+    return [_fetch(key) for key in keys]
+
+
+def list_available_datasets():
+    """List built-in and locally saved datasets without downloading files."""
+    root = _user_dir()
+    local = {p.parent.name for p in root.glob("*/*.pq")}
+    local.update(p.parent.name for p in root.glob("*/edges.npz"))
+    return sorted(_BUILTINS | local)
 
 
 class DataSet:
@@ -52,10 +126,6 @@ class DataSet:
                 msg=f"Dataset not available: check {datasets}",
             )
         else:
-            check_error(
-                landscape is not None or data is not None,
-                msg="landscape or data must be provided for new dataset",
-            )
             if landscape is not None:
                 self._landscape = landscape
             if data is not None:
@@ -66,73 +136,57 @@ class DataSet:
     def rename(self, dataset_name):
         self.name = dataset_name
 
-    def _load(self, fdir, label, suffix=""):
-        fpath = join(fdir, f"{self.name + suffix}.pq")
+    @property
+    def name(self):
+        return self._name
 
-        if not exists(fpath):
-            fpath = join(fdir, f"{self.name + suffix}.npz")
+    @name.setter
+    def name(self, dataset_name):
+        if (not dataset_name or dataset_name in (".", "..")
+                or Path(dataset_name).name != dataset_name or "\\" in dataset_name):
+            raise ValueError("Dataset name must be a single path component")
+        self._name = dataset_name
 
-            if not exists(fpath):
-                msg = f"{label} for dataset {self.name + suffix} not found"
-                raise ValueError(msg)
+    def _load(self, component):
+        attr = "_" + component
+        if not hasattr(self, attr):
+            folder, suffix, ext = _COMPONENTS[component]
+            if self.name in _BUILTINS:
+                key = f"{folder}/{self.name}{suffix}{ext}"
+                if key not in _REGISTRY.registry:
+                    raise ValueError(f"{component} for dataset {self.name} not found")
+                path = _fetch(key)
             else:
-                df = read_edges(fpath, return_df=True)
-        else:
-            df = read_dataframe(fpath)
-        return df
-
-    def _write(self, df, fdir, suffix="", fmt="pq"):
-        fpath = join(fdir, f"{self.name + suffix}.{fmt}")
-        if fmt == "npz":
-            write_edges(df, fpath)
-        else:
-            write_dataframe(df, fpath)
+                path = _user_dir() / self.name / (component + ext)
+                if not path.is_file():
+                    raise ValueError(f"{component} for dataset {self.name} not found")
+            reader = read_edges if component == "edges" else read_dataframe
+            setattr(self, attr, reader(str(path)))
+        return getattr(self, attr)
 
     @property
     def landscape(self):
-        if not hasattr(self, "_landscape"):
-            self._landscape = self._load(
-                fdir=LANDSCAPES_DIR, label="estimated landscape"
-            )
-        return self._landscape
+        return self._load("landscape")
 
     @property
     def raw_data(self):
-        if not hasattr(self, "_raw_data"):
-            self._raw_data = self._load(fdir=RAW_DATA_DIR, label="raw data")
-        return self._raw_data
+        return self._load("raw_data")
 
     @property
     def data(self):
-        if not hasattr(self, "_data"):
-            self._data = self._load(fdir=PROCESSED_DIR, label="processed data")
-        return self._data
+        return self._load("data")
 
     @property
     def nodes(self):
-        if not hasattr(self, "_nodes"):
-            self._nodes = self._load(
-                fdir=VIZ_DIR, label="nodes coordinates", suffix=".nodes"
-            )
-        return self._nodes
+        return self._load("nodes")
 
     @property
     def edges(self):
-        if not hasattr(self, "_edges"):
-            self._edges = self._load(
-                fdir=VIZ_DIR, label="nodes coordinates", suffix=".edges"
-            )
-        return self._edges
+        return self._load("edges")
 
     @property
     def relaxation_times(self):
-        if not hasattr(self, "_relaxation_times"):
-            self._relaxation_times = self._load(
-                fdir=VIZ_DIR,
-                label="relaxation times",
-                suffix=".relaxation_times",
-            )
-        return self._relaxation_times
+        return self._load("relaxation_times")
 
     def to_sequence_space(self):
         """
@@ -267,61 +321,22 @@ class DataSet:
         self.save()
 
     def save(self, fdir=None):
+        """Save loaded components in user storage or export them to ``fdir``.
+
+        Default saves can be reopened by name. To save a modified built-in
+        dataset, rename it first or provide an explicit export directory.
         """
-        Saves the dataset to disk for direct access within the library.
-
-        This method stores raw data, inferred genotype-phenotype map, and
-        the computed visualization coordinates and relaxation times when
-        available. 
-
-        Parameters
-        ----------
-        fdir : str, optional
-            Directory where the dataset should be saved. If not provided, 
-            the default directories defined in the settings will be used.
-
-        Notes
-        -----
-        - The dataset is stored by default in the installation folder and will
-          be deleted upon re-installation.
-        - If a custom directory is provided, the dataset will be saved with 
-          specific suffixes for each component.
-        """
-        fdirs = [
-            RAW_DATA_DIR,
-            PROCESSED_DIR,
-            LANDSCAPES_DIR,
-            VIZ_DIR,
-            VIZ_DIR,
-            VIZ_DIR,
-        ]
-        suffixes = ["", "", "", ".nodes", ".edges", ".relaxation_times"]
-
-        if fdir is not None:
-            suffixes = [
-                ".raw_data",
-                ".data",
-                ".landscape",
-                ".nodes",
-                ".edges",
-                ".relaxation_times",
-            ]
-            fdirs = [fdir] * len(suffixes)
-
-        attrs = [
-            "_raw_data",
-            "_data",
-            "_landscape",
-            "_nodes",
-            "_edges",
-            "_relaxation_times",
-        ]
-        fmts = ["pq", "pq", "pq", "pq", "npz", "pq"]
-
-        for attr, fdir, suffix, fmt in zip(attrs, fdirs, suffixes, fmts):
-            if hasattr(self, attr):
-                df = getattr(self, attr)
-                self._write(df, fdir, suffix, fmt=fmt)
+        if fdir is None and self.name in _BUILTINS:
+            raise ValueError("Rename the built-in dataset or specify fdir")
+        target = _user_dir() / self.name if fdir is None else Path(fdir)
+        target.mkdir(parents=True, exist_ok=True)
+        prefix = "" if fdir is None else self.name + "."
+        for component, (_, _, ext) in _COMPONENTS.items():
+            value = getattr(self, "_" + component, None)
+            if value is not None:
+                path = target / (prefix + component + ext)
+                writer = write_edges if component == "edges" else write_dataframe
+                writer(value, str(path))
 
     def plot(self):
         '''
@@ -337,20 +352,3 @@ class DataSet:
         axes = subplots[1]
         plot.plot_visualization(axes, self.nodes, edges_df=self.edges)
         fig.tight_layout()
-
-
-def list_available_datasets():
-    """
-    Retrieve the names of all available built-in datasets.
-
-    This function scans the directory specified by `LANDSCAPES_DIR` and 
-    extracts the names of all files present, excluding their extensions. 
-    It returns these names as a list.
-
-    Returns:
-        list: A list of strings, where each string is the name of a built-in dataset.
-    """
-    dataset_names = [
-        ".".join(fname.split(".")[:-1]) for fname in listdir(LANDSCAPES_DIR)
-    ]
-    return dataset_names

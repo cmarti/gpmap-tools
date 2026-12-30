@@ -118,8 +118,9 @@ Datasets
 --------
 
 .. autofunction:: gpmap.datasets.list_available_datasets
+.. autofunction:: gpmap.datasets.download_datasets
 .. autoclass:: gpmap.datasets.DataSet
-    :members: data, landscape, to_sequence_space, calc_visualization,
+    :members: raw_data, data, landscape, to_sequence_space, calc_visualization,
               nodes, edges, relaxation_times, plot, save
 
 Utilities
