@@ -102,7 +102,7 @@ class InverseOperator(ExtendedLinearOperator):
         method="cg",
         atol=0.0,
         rtol=1e-5,
-        maxiter=1000,
+        maxiter=5000,
         preconditioner_size=0,
         regularizer=None,
         **kwargs,
@@ -134,6 +134,55 @@ class InverseOperator(ExtendedLinearOperator):
         else:
             self.preconditioner = None
 
+    def _cg(self, v):
+        x0 = np.zeros(self.linop.shape[1])
+
+        class cb:
+            def __init__(self):
+                self.niter = 0
+
+            def __call__(self, xk):
+                self.niter += 1
+
+        counter = cb()
+        try:
+            res = cg(
+                self.linop,
+                v,
+                x0=x0,
+                M=self.preconditioner,
+                atol=self.atol,
+                tol=self.rtol,
+                maxiter=self.maxiter,
+                callback=counter,
+                **self.kwargs,
+            )
+        except TypeError:  # Captures error from newer scipy versions
+            res = cg(
+                self.linop,
+                v,
+                x0=x0,
+                M=self.preconditioner,
+                atol=self.atol,
+                rtol=self.rtol,
+                maxiter=self.maxiter,
+                callback=counter,
+                **self.kwargs,
+            )
+
+        self.cg_n_iter = counter.niter
+
+        # Recompute error
+        x = res[0]
+        residual = v - self.linop @ x
+        r = np.linalg.norm(residual) / np.linalg.norm(v)
+
+        if res[1] != 0:
+            msg = f"Conjugate gradient did not converge\n(n={counter.niter}; rel_error={r}>{self.rtol})"
+            raise ValueError(msg)
+        res = res[0]
+        return res
+
     def _matvec(self, v):
         if self.method == "exact":
             res = self.linop_inv @ v
@@ -146,46 +195,7 @@ class InverseOperator(ExtendedLinearOperator):
             res = res[0]
 
         elif self.method == "cg":
-            x0 = np.zeros(self.linop.shape[1])
-
-            class cb:
-                def __init__(self):
-                    self.niter = 0
-
-                def __call__(self, xk):
-                    self.niter += 1
-
-            counter = cb()
-            try:
-                res = cg(
-                    self.linop,
-                    v,
-                    x0=x0,
-                    M=self.preconditioner,
-                    atol=self.atol,
-                    tol=self.rtol,
-                    maxiter=self.maxiter,
-                    callback=counter,
-                    **self.kwargs,
-                )
-            except TypeError:  # Captures error from newer scipy versions
-                res = cg(
-                    self.linop,
-                    v,
-                    x0=x0,
-                    M=self.preconditioner,
-                    atol=self.atol,
-                    rtol=self.rtol,
-                    maxiter=self.maxiter,
-                    callback=counter,
-                    **self.kwargs,
-                )
-
-            self.cg_n_iter = counter.niter
-            if res[1] != 0:
-                msg = "Conjugate gradient did not converge"
-                raise ValueError(msg)
-            res = res[0]
+            res = self._cg(v)
 
         elif self.method == "direct":
             res = np.linalg.solve(self.linop, v)
