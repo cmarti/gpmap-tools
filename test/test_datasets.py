@@ -2,7 +2,6 @@
 import os
 import unittest
 from contextlib import ExitStack
-from importlib.metadata import version
 from pathlib import Path
 from shutil import copyfile
 from tempfile import TemporaryDirectory
@@ -137,7 +136,7 @@ class DatasetFilesTests(unittest.TestCase):
     def _download(self, url, output_file, pooch):
         base = (
             "https://raw.githubusercontent.com/cmarti/gpmap-tools/"
-            f"{version('gpmap-tools')}/datasets/"
+            f"{datasets.DATASET_TAG}/datasets/"
         )
         self.assertTrue(url.startswith(base), url)
         key = url[len(base) :]
