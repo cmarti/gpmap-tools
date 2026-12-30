@@ -11,8 +11,9 @@ uv version --bump patch --frozen
 uv version --short
 ```
 
-Update [CHANGELOG.md](CHANGELOG.md) and, if the examples changed, the
-[dataset registry](datasets/README.md). Add new files and commit the changes.
+Update [CHANGELOG.md](CHANGELOG.md) and commit the changes. If dataset files
+changed, [update the registry and publish a new dataset tag](datasets/README.md)
+before testing on TestPyPI.
 
 ## 2. Validate locally
 
@@ -49,8 +50,8 @@ git switch master
 
 ## 5. Publish to PyPI
 
-Confirm the tagged contents match the validated release. Push the exact
-version tag (without a `v` prefix) before publishing so dataset downloads work.
+Confirm the tagged contents match the validated release. Push the release
+tag without a `v` prefix.
 
 ```bash
 git push github X.Y.Z

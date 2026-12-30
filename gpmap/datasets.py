@@ -1,5 +1,4 @@
 #!/usr/bin/env python
-from importlib.metadata import version
 from os import environ
 from pathlib import Path
 
@@ -22,12 +21,12 @@ from gpmap.utils import (
     write_edges,
 )
 
-# The release tag is the package version. Unchanged files share a cache.
+DATASET_TAG = "datasets-v1"
 _REGISTRY = pooch.create(
     path=pooch.os_cache("gpmap-tools"),
     base_url=(
         "https://raw.githubusercontent.com/cmarti/gpmap-tools/"
-        f"{version('gpmap-tools')}/datasets/"
+        f"{DATASET_TAG}/datasets/"
     ),
 )
 _REGISTRY.load_registry(
