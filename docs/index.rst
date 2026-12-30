@@ -7,7 +7,9 @@ gpmap-tools: tools for inference and visualization of complex genotype-phenotype
 for the inference, analysis, and visualization of complex genotype-phenotype maps
 comprising millions of genotypes.
 
-For example, the figure below shows a low-dimensional representation of a
+``gpmap-tools`` is developed using Python 3.8 and tested on Python 3.8 through 3.11.
+
+The figure below shows a low-dimensional representation of a
 12-nucleotide genotype-phenotype map comprising 16 million genotypes. Fitness
 depends on the four-amino-acid sequence encoded by each genotype under the
 standard genetic code. The visualization illustrates how the functional
