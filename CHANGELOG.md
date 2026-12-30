@@ -2,6 +2,25 @@
 
 All notable changes to this project will be documented in this file.
 
+## New release [0.5.0] - 2026-12-31
+
+### Added
+
+- **Site-structured variance component regression (ssVC).** `SSVCregression` generalizes `VCregression` and `LocalEpistasisRegression` by assigning a separate variance component to each subset of sites. The model learns these components from empirical covariances and uses the resulting Gaussian process prior to infer the complete genotype-phenotype map.
+
+- **Comparison of empirical and predicted correlations.** `VCregression`, `LocalEpistasisRegression` and `SSVCregression` now provide a common interface for comparing observed phenotypic correlations with those predicted by the fitted prior. `VCregression` groups pairs of genotypes by Hamming distance. The other two models group them by the specific sites at which they differ.
+
+- **Gamma statistics.** `GPmapSummarizer` now computes $\gamma$ statistics that quantify how predictable mutational effects and local epistatic coefficients are across genetic backgrounds. Users can specify the sites or allele pairs involved in the focal mutations and those that distinguish the backgrounds. New plotting functions visualize both site-specific and mutation-specific statistics.
+
+### Changed
+
+- **On-demand example datasets.** `DataSet` downloads and caches individual files from GitHub on first use. Call `download_datasets()` to prepare all examples for offline use. User-created datasets are now saved outside the installation directory.
+
+- **Kernel alignment.** Unregularized kernel alignment now uses `scipy.optimize.least_squares` with an analytical Jacobian. Regularized fits continue to use `scipy.optimize.minimize` with L-BFGS-B by default.
+
+- **Minimum epistasis interpolation with missing alleles.** When some alleles are absent from the training data, `MinimumEpistasisInterpolator` can now predict phenotypes for an explicit set of unobserved genotypes (`X_pred`) that contain only alleles observed at each site.
+
+- **Conjugate gradient solver settings.** Gaussian process regression models now expose both absolute and relative convergence tolerances (`cg_atol` and `cg_rtol`). Users can also enable diagonal preconditioning or add diagonal regularization to improve numerical stability during posterior inference.
 
 ## New release [0.4.2] - 2026-06-05
 

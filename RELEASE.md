@@ -1,51 +1,66 @@
-# Instructions to follow for new release
+# Releasing gpmap-tools
 
-1. Write down new updates in CHANGELOG
-2. Run all tests
-```
-pytest test
-```
-3. Create new branch for release [from here](https://nvie.com/posts/a-successful-git-branching-model/)
-```
-git checkout -b release-x.x dev
-```
-4. Increase version number in `pyproject.toml` file
-5. Commit any additional changes and fixes
-6. Merge into master and tag version
-```
-git checkout master
-git merge --no-ff release-x.x # --no-ff keeps separate branches
-git tag -a x.x
-```
-7. Merge changes into dev branch
-```
-git checkout dev
-git merge --no-ff release-x.x 
+## 1. Prepare the release
+
+Follow the [setup instructions](CONTRIBUTING.md#setup) once. Replace `X.Y.Z`
+with the new version and choose `patch`, `minor` or `major`.
+
+```bash
+git switch -c release-X.Y.Z dev
+uv version --bump patch --frozen
+uv version --short
 ```
 
-# Upload to PyPI
+Update [CHANGELOG.md](CHANGELOG.md) and, if the examples changed, the
+[dataset registry](datasets/README.md). Add new files and commit the changes.
 
-1. Create new wheel distribution
-2. Test installation from wheel in a new environment and re-run tests
-```
-conda create -n test_gpmap_release python=3.8
-conda activate test_gpmap_release
-pip install .
-pytest test
-```
-2. Upload to TestPyPI and test installation in a new environment
-```
-python -m build
-twine upload dist/* --repository testpypi
-conda create -n test_gpmap_release python=3.8
-conda activate test_gpmap_release
-pip install -i https://test.pypi.org/simple/ gpmap-tools==x.x --extra-index-url https://pypi.org/simple/
-pytest test 
+## 2. Validate locally
+
+```bash
+tox -e release-check
 ```
 
-3. Upload to PyPI and test installation in a new environment
+This builds and checks both distributions, tests the wheel on all supported
+versions and the source archive on 3.11, and builds docs using saved outputs.
+To debug individual stages, use `tox -e build`, `tox -e check-dist` or `tox -e test-dist`.
+
+Keep the validated files and checksum record in `dist/` for both uploads.
+Rebuilding invalidates the record.
+
+## 3. Rehearse on TestPyPI
+
+Use separate API tokens for each index. Enter them at the prompts.
+
+```bash
+tox -e publish-test
+tox -e test-testpypi
 ```
-python3 -m twine upload --repository pypi dist/*
-pip install gpmap-tools
-pytest test
+
+## 4. Merge and tag
+
+```bash
+git switch master
+git merge --no-ff release-X.Y.Z
+git tag -a X.Y.Z -m "Release X.Y.Z"
+git switch dev
+git merge --no-ff release-X.Y.Z
+git switch master
 ```
+
+## 5. Publish to PyPI
+
+Confirm the tagged contents match the validated release. Push the exact
+version tag (without a `v` prefix) before publishing so dataset downloads work.
+
+```bash
+git push github X.Y.Z
+```
+
+```bash
+tox -e publish
+tox -e test-pypi
+```
+
+Both verification commands compare the downloaded wheel with the local copy
+and run tests on Python 3.11. Check the [project page](https://pypi.org/project/gpmap-tools/)
+and push the reviewed branches.
