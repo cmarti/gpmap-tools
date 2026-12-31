@@ -102,7 +102,7 @@ class InverseOperator(ExtendedLinearOperator):
         method="cg",
         atol=0.0,
         rtol=1e-5,
-        maxiter=5000,
+        maxiter=10000,
         preconditioner_size=0,
         regularizer=None,
         **kwargs,
